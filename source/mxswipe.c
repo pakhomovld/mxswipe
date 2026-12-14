@@ -1,0 +1,389 @@
+// MXSwipe 1.0 — MX Vertical Bluetooth, HID++ REPROG_CONTROLS_V4
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+#include <stdlib.h>
+#include <stdbool.h>
+#include <signal.h>
+#include <time.h>
+#include <pthread.h>
+#include <unistd.h>
+#define DPI 0xfd
+#define VIRTUAL 0xd7
+#include "mx.h"
+Config mx = {.sensitivity=55, .map={MISSION,RIGHT,LEFT,OFF,OFF}, .battery=NO_BATTERY};
+static int mapped(int slot){
+    return atomic_load(&mx.map[slot]);
+}
+static int charge(int format, int pct, int levels){
+    if(pct>=1 && pct<=100)return pct;
+    if(format==0x1004){
+        switch(levels){case 1:return CRITICAL;case 2:return LOW;case 4:return GOOD;case 8:return FULL;}
+    }
+    return NO_BATTERY;
+}
+static bool valid_dpi(int value){return value>=400 && value<=4000 && value%50==0;}
+static int threshold=55;
+static bool other, recovery=true;
+static struct {
+    int cid,x,y,peak;
+    bool fired,inferred;
+    double start,last;
+} gesture;
+static unsigned resets,orphans,taps,swipes,weak;
+static int word(const uint8_t *p){return p[0]*256+p[1];}
+static void clear_gesture(void){memset(&gesture,0,sizeof gesture);}
+static void expire(double now){
+    if(gesture.cid && now-gesture.last>0.65){
+        printf("RESET idle dx=%d dy=%d fired=%d (no tap)\n",gesture.x,gesture.y,gesture.fired);
+        ++resets;clear_gesture();
+    }
+}
+static int motion(const uint8_t *p,int n,double now,bool active){
+    if(n<7 || (p[0]!=17 && p[0]!=16))return 0;
+    expire(now);
+    if(p[3]==0){
+        int cid=0;
+        bool extra=false;
+        for(int i=4;i+1<n && i<12;i+=2){
+            int k=word(p+i);
+            if(k==DPI || (!active && k==VIRTUAL))cid=k;
+            else if(k)extra=true;
+        }
+        bool previouslyOther=other;
+        other=extra;
+        if(cid){
+            if(gesture.cid && !previouslyOther && !extra &&
+               now-gesture.last>0.115){
+                puts("RESYNC new DOWN without UP");clear_gesture();
+            }
+            if(!gesture.cid){
+                gesture.cid=cid;gesture.start=gesture.last=now;
+                printf("DOWN cid=%04x\n",cid);
+            }
+            return 0;
+        }
+        if(!gesture.cid)return 0;
+        double age=now-gesture.start;
+        int limit=threshold/4;
+        if(limit<18)limit=18;
+        if(limit>=threshold)limit=threshold-1;
+        if(limit>20)limit=20;
+        bool tap=!gesture.fired && !gesture.inferred && !extra && !previouslyOther &&
+                 age<=0.38 && gesture.peak<=limit;
+        printf("UP dx=%d dy=%d %.0fms%s\n",gesture.x,gesture.y,age*1000,
+               tap?" TAP":gesture.fired?"":" CANCEL");
+        if(tap)taps++;
+        else if(!gesture.fired)weak++;
+        clear_gesture();
+        return tap?mapped(TAP):0;
+    }
+    if(p[3]!=0x10 || n<8)return 0;
+    int dx=(int16_t)word(p+4),dy=(int16_t)word(p+6);
+    if(!gesture.cid){
+        if(!active || other || !recovery || (!dx&&!dy))return 0;
+        // RawXY is a diverted HID++ stream. Ordinary pointer reports never enter here.
+        gesture.cid=DPI;gesture.inferred=true;gesture.start=now;
+        orphans++;puts("RAW without DOWN (swipe only)");
+    }
+    gesture.last=now;
+    if(gesture.fired)return 0;
+    gesture.x+=dx;gesture.y+=dy;
+    int ax=abs(gesture.x),ay=abs(gesture.y);
+    if(ax>gesture.peak)gesture.peak=ax;
+    if(ay>gesture.peak)gesture.peak=ay;
+    if(ax>=threshold && ax*2>ay*3){
+        gesture.fired=true;swipes++;
+        puts(gesture.x>0?"RIGHT":"LEFT");
+        return mapped(gesture.x>0?EAST:WEST);
+    }
+    if(ay>=threshold && ay*2>ax*3){
+        int key=mapped(gesture.y>0?SOUTH:NORTH);
+        if(key){gesture.fired=true;swipes++;return key;}
+    }
+    return 0;
+}
+static int keycode(int action){return action==EXPOSE?125:action==MISSION?126:action==LEFT?123:124;}
+static volatile sig_atomic_t stop;
+static double seconds(void){
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t);
+    return t.tv_sec+t.tv_nsec/1e9;
+}
+static bool send_key(int direction);
+static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t wake=PTHREAD_COND_INITIALIZER;
+static struct action {int key;double when;} jobs[8];
+static unsigned head,tail,posted,failed,skipped;
+static bool closing,busy;
+static void enqueue(int key,double now){
+    pthread_mutex_lock(&lock);
+    if(tail-head>=8)skipped++;
+    else{
+        jobs[tail++%8]=(struct action){key,now};
+        pthread_cond_signal(&wake);
+    }
+    pthread_mutex_unlock(&lock);
+}
+// No IOKit calls on this thread. Never hold lock while posting to WindowServer.
+static void *worker(void *unused){
+    (void)unused;
+    pthread_mutex_lock(&lock);
+    for(;;){
+        while(head==tail && !closing)pthread_cond_wait(&wake,&lock);
+        if(closing)break;
+        struct action a=jobs[head++%8];
+        if(seconds()-a.when>0.45){skipped++;continue;}
+        busy=true;
+        pthread_mutex_unlock(&lock);
+        bool ok=send_key(a.key);
+        double ms=(seconds()-a.when)*1000;
+        pthread_mutex_lock(&lock);
+        if(ok)posted++;else failed++;
+        busy=false;
+        pthread_mutex_unlock(&lock);
+        printf("%s Ctrl+%s %.1fms\n",ok?"POSTED":"FAILED",
+            a.key==EXPOSE?"Down":a.key==MISSION?"Up":a.key==LEFT?"Left":"Right",ms);
+        pthread_mutex_lock(&lock);
+    }
+    pthread_mutex_unlock(&lock);
+    return NULL;
+}
+static void close_worker(void){
+    pthread_mutex_lock(&lock);closing=true;
+    pthread_cond_signal(&wake);pthread_mutex_unlock(&lock);
+}
+#ifdef TEST
+#include "tests.h"
+#else
+#include <IOKit/hid/IOHIDManager.h>
+#include <IOKit/hid/IOHIDKeys.h>
+#include <ApplicationServices/ApplicationServices.h>
+static volatile sig_atomic_t rearm;
+static void done(int sig){(void)sig;stop=1;}
+static void again(int sig){(void)sig;rearm=1;}
+static IOHIDDeviceRef mouse;
+static uint8_t feature,addr,rx[4096],reply[20],expected[3];
+static int status,replySize;
+static bool active,ready,removed;
+static double lastInput;
+static unsigned buttons,xy;
+static bool send_key(int direction){
+    CGKeyCode arrow=keycode(direction);
+    CGKeyCode keys[]={59,arrow,arrow,59};
+    CGEventFlags ctrl=kCGEventFlagMaskControl;
+    CGEventFlags nav=ctrl|kCGEventFlagMaskSecondaryFn|kCGEventFlagMaskNumericPad;
+    CGEventFlags flags[]={ctrl,nav,nav,0};
+    CGEventSourceRef source=CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
+    if(!source){puts("CGEventSource error");return false;}
+    CGEventRef events[4]={0};
+    bool ok=true;
+    for(int i=0;i<4;i++){
+        events[i]=CGEventCreateKeyboardEvent(source,keys[i],i<2);
+        if(!events[i]){puts("CGEvent error");ok=false;break;}
+        CGEventSetFlags(events[i],flags[i]);
+    }
+    if(ok)for(int i=0;i<4;i++)CGEventPost(kCGHIDEventTap,events[i]);
+    for(int i=0;i<4;i++)if(events[i])CFRelease(events[i]);
+    CFRelease(source);
+    return ok;
+}
+static void unplug(void *c,IOReturn r,void *s){removed=true;}
+static void input(void *c,IOReturn r,void *s,IOHIDReportType t,uint32_t id,
+                  uint8_t *p,CFIndex n){
+    if(r || (id!=17 && id!=16))return;
+    uint8_t tmp[20];
+    if(n==(id==17?19:6)){tmp[0]=id;memcpy(tmp+1,p,n);p=tmp;n++;}
+    if(n<7 || n>20 || p[0]!=id)return;
+    if(!status && !memcmp(p+1,expected,3)){
+        memset(reply,0,sizeof reply); memcpy(reply,p,n);replySize=(int)n;status=1;return;
+    }
+    if(!status && p[1]==expected[0] && p[2]==255 &&
+       p[3]==expected[1] && p[4]==expected[2]){
+        printf("HID++ error %02x\n",p[5]);status=-1;return;
+    }
+    if(ready && p[1]==addr && p[2]==feature){
+        double now=seconds();
+        if(p[3]==0 || p[3]==16)lastInput=now;
+        int dir=motion(p,(int)n,now,active);
+        if(p[3]==0) buttons++;
+        if(p[3]==0x10) xy++;
+        if(dir && active && !mx.paused) enqueue(dir,now);
+    }
+}
+static bool request(int f,int fn,int a,int b,int flags){
+    if(removed)return false;
+    static unsigned token=8;
+    token=token%15+1;
+    uint8_t q[20]={17,addr,f,(fn<<4)|token,a,b,flags};
+    memcpy(expected,q+1,3);status=0;
+    IOReturn err=IOHIDDeviceSetReport(mouse,kIOHIDReportTypeOutput,17,q,sizeof q);
+    if(err){printf("write error 0x%x\n",(unsigned)err);return false;}
+    double until=seconds()+0.65;
+    while(!status && !removed && seconds()<until)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode,0.02,true);
+    return status==1;
+}
+static bool connect_mouse(IOHIDDeviceRef device){
+    CFStringRef name=IOHIDDeviceGetProperty(device,CFSTR(kIOHIDProductKey));
+    CFStringRef transport=IOHIDDeviceGetProperty(device,CFSTR(kIOHIDTransportKey));
+    if(!name || !transport || !CFStringHasPrefix(transport,CFSTR("Bluetooth")) ||
+       CFStringFind(name,CFSTR("MX Vertical"),kCFCompareCaseInsensitive).location==kCFNotFound)
+        return false;
+    puts("MX Vertical Bluetooth");
+    if(IOHIDDeviceOpen(device,kIOHIDOptionsTypeNone)){puts("Open failed");return false;}
+    mouse=device;removed=false;
+    IOHIDDeviceScheduleWithRunLoop(mouse,CFRunLoopGetCurrent(),kCFRunLoopDefaultMode);
+    IOHIDDeviceRegisterInputReportCallback(mouse,rx,sizeof rx,input,NULL);
+    IOHIDDeviceRegisterRemovalCallback(mouse,unplug,NULL);
+    int ids[]={255,1,0};
+    for(int i=0;i<3 && !stop && !removed;i++){
+        addr=ids[i];
+        if(request(0,0,0x1b,4,0) && reply[4]){
+            feature=reply[4];printf("HID++ addr=%02x feature=%02x\n",addr,feature);
+            return true;
+        }
+    }
+    IOHIDDeviceUnscheduleFromRunLoop(mouse,CFRunLoopGetCurrent(),kCFRunLoopDefaultMode);
+    IOHIDDeviceClose(mouse,0);mouse=NULL;return false;
+}
+
+static int index_for(int id){
+    if(request(0,0,id>>8,id&255,0))return reply[4];
+    return 0;
+}
+static int batteryIndex,batteryType,dpiIndex;
+static void read_battery(void){
+    if(!batteryIndex){
+        batteryType=0x1000;
+        batteryIndex=index_for(batteryType);
+        if(!batteryIndex){
+            batteryType=0x1004;
+            batteryIndex=index_for(batteryType);
+        }
+    }
+    if(batteryIndex && request(batteryIndex,batteryType==0x1004,0,0,0))
+        mx.battery=charge(batteryType,reply[4],reply[5]);
+    else mx.battery=NO_BATTERY;
+}
+static int read_dpi(void){
+    if(!dpiIndex)dpiIndex=index_for(0x2201);
+    if(!dpiIndex || !request(dpiIndex,2,0,0,0) || replySize<7 || reply[4]!=0)return 0;
+    int current=word(reply+5);
+    if(!current && replySize>=9)current=word(reply+7);
+    return current>=400 && current<=4000 ? current : 0;
+}
+static void change_dpi(int value){
+    if(!mx.dpi || !valid_dpi(value) || !dpiIndex){mx.dpiError=1;return;}
+    bool sent=request(dpiIndex,3,0,value>>8,value&255);
+    int actual=read_dpi();
+    mx.dpi=actual;
+    mx.dpiError=!sent || actual!=value;
+}
+static void session(bool gui){
+    removed=ready=false;mouse=NULL;feature=0;
+    batteryIndex=dpiIndex=0;other=false;lastInput=0;
+    mx.dpi=0;mx.dpiError=0;mx.battery=NO_BATTERY;mx.setDpi=0;
+    clear_gesture();
+    IOHIDManagerRef manager=IOHIDManagerCreate(NULL,0);
+    int vendor=0x046d;
+    CFNumberRef num=CFNumberCreate(NULL,kCFNumberIntType,&vendor);
+    const void *keys[]={CFSTR(kIOHIDVendorIDKey)},*values[]={num};
+    CFDictionaryRef match=CFDictionaryCreate(NULL,keys,values,1,
+        &kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+    IOHIDManagerSetDeviceMatching(manager,match);
+    IOHIDManagerOpen(manager,0);
+    CFRelease(num);CFRelease(match);
+    CFSetRef devices=IOHIDManagerCopyDevices(manager);
+    if(devices){
+        CFIndex count=CFSetGetCount(devices);
+        const void **list=calloc(count+1,sizeof(void*));
+        CFSetGetValues(devices,list);
+        for(int i=0;i<count;i++)if(connect_mouse((IOHIDDeviceRef)list[i]))break;
+        free(list); CFRelease(devices);
+    }
+
+    int old=-1;
+    if(!mouse)goto cleanup;
+    if(active){
+        if(!request(feature,2,0,DPI,0) || word(reply+4)!=DPI)goto cleanup;
+        old=reply[6]&0x11;
+        if(!request(feature,3,0,DPI,0x33))goto cleanup;
+    }
+    ready=true;
+    mx.state=CONNECTED;
+    fprintf(stderr,"MXSwipe: READY threshold=%d\n",(int)mx.sensitivity);
+    double nextBattery=seconds()+0.6;
+    bool initial=true;
+    while(!stop && !mx.quit && !removed && !mx.reconnect){
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode,0.05,true);
+        double now=seconds();
+        expire(now);
+        if(removed || stop || mx.quit || gesture.cid || now-lastInput<0.35)continue;
+        if(rearm){
+            rearm=0;
+            if(!request(feature,3,0,DPI,0x33))break;
+        }
+        threshold=mx.sensitivity;
+        if(!gui)continue;
+        int value=atomic_exchange(&mx.setDpi,0);
+        if(value)change_dpi(value);
+        bool refresh=atomic_exchange(&mx.refresh,false);
+        if(refresh || now>=nextBattery){
+            read_battery();
+            if(initial || refresh){mx.dpi=read_dpi();initial=false;}
+            nextBattery=now+300;
+        }
+    }
+cleanup:
+    ready=false;
+    mx.state=WAIT;
+    if(mouse){
+        if(old>=0 && !removed && !request(feature,3,0,DPI,old|0x22) && !removed &&
+           !request(feature,3,0,DPI,old|0x22))
+            fprintf(stderr,"MXSwipe: restore failed; power-cycle mouse.\n");
+        IOHIDDeviceUnscheduleFromRunLoop(mouse,CFRunLoopGetCurrent(),kCFRunLoopDefaultMode);
+        IOHIDDeviceClose(mouse,0);
+        mouse=NULL;
+    }
+    IOHIDManagerClose(manager,0);CFRelease(manager);
+}
+void *engine(void *unused){
+    (void)unused;
+    pthread_t keys;
+    if(pthread_create(&keys,NULL,worker,NULL)){mx.finished=true;return NULL;}
+    active=true;
+    recovery=getenv("MX_STRICT")==NULL;
+    while(!stop && !mx.quit){
+        mx.reconnect=false;
+        threshold=mx.sensitivity;
+        if(!CGPreflightPostEventAccess())mx.state=ACCESS;
+        else session(true);
+        if(mx.state==WAIT)mx.state=RETRY;
+        for(int i=0;i<40 && !stop && !mx.quit && !mx.reconnect;i++)usleep(100000);
+    }
+    close_worker();pthread_join(keys,NULL);mx.finished=true;return NULL;
+}
+int main(int argc,char **argv){
+    setbuf(stdout,NULL);
+    signal(SIGUSR1,again);signal(SIGINT,done);signal(SIGTERM,done);signal(SIGHUP,done);
+    if(argc==1 || !strcmp(argv[1],"service") || !strncmp(argv[1],"-psn",4)){
+        freopen("/dev/null","w",stdout);
+        return menu_main();
+    }
+    if(!strcmp(argv[1],"run") || !strcmp(argv[1],"watch")){
+        active=!strcmp(argv[1],"run");
+        if(argc>2)threshold=atoi(argv[2]);
+        if(threshold<10 || threshold>2000)return 1;
+        mx.sensitivity=threshold;
+        pthread_t th;
+        if(active){
+            if(!CGPreflightPostEventAccess() && !CGRequestPostEventAccess())return 1;
+            if(pthread_create(&th,NULL,worker,NULL))return 1;
+        }
+        session(false);
+        if(active){close_worker();pthread_join(th,NULL);}
+        return stop?0:2;
+    }
+    puts("mxswipe [run|watch] [threshold]");return 1;
+}
+#endif
