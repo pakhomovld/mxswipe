@@ -7,7 +7,7 @@ The top button opens Mission Control on a short click. Hold it and move left to 
 
 ## Standalone installation
 
-The first public DMG and Homebrew cask are pending Developer ID signing and Apple notarization. Until then, build locally with `make dmg` using Xcode Command Line Tools and Python 3. This creates an ad-hoc signed universal `build/MXSwipe-local.dmg` for your own Mac. It leaves installed apps untouched.
+The 1.1.0 app and universal DMG have passed Apple notarization. If no release is listed yet, build locally with `make dmg` using Xcode Command Line Tools and Python 3. This creates an ad-hoc signed universal `build/MXSwipe-local.dmg` for your own Mac. It leaves installed apps untouched.
 
 After publication, download MXSwipe.dmg from [Releases](https://github.com/pakhomovld/mxswipe/releases), drag MXSwipe into Applications, eject the image, then open the installed app. Alternatively use the same repository as a Homebrew tap after the first cask lands.
 
@@ -87,6 +87,10 @@ Use a clean main checkout on macOS with Xcode, Python 3, Ruby and authenticated 
     make signed-dmg
 
 Use your Apple Account, team ID and an app-specific password at the interactive prompts. Review and test build/MXSwipe.dmg locally. The signed build submits the app and disk image separately to Apple and validates both tickets. No credentials are needed by CI.
+
+    bash tools/release.sh existing
+
+This publishes the tested build/MXSwipe.dmg after checking its SHA-256 and source commit against releases/v1.1.0.txt, verifying the signature, ticket and Gatekeeper assessment. It tags the original build commit and publishes the matching Homebrew cask after the release. For subsequent versions, record the source commit and final DMG SHA-256 on one line in releases/vVERSION.txt, or use the fresh build option below.
 
     make publish
 
