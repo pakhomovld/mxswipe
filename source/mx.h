@@ -7,9 +7,13 @@ enum { WAIT, ACCESS, CONNECTED, RETRY, INPUT };
 enum { NO_BATTERY=-1, CRITICAL=-2, LOW=-3, GOOD=-4, FULL=-5 };
 typedef struct {
     atomic_int sensitivity, map[SLOTS], state, battery, dpi, setDpi, dpiError;
-    atomic_bool refresh, reconnect, quit, paused, finished;
+    atomic_bool smooth, refresh, reconnect, quit, paused, finished;
 } Config;
 extern Config mx;
+enum { MX_BEGIN=1, MX_CHANGE=2, MX_END=4, MX_CANCEL=8 };
+bool mx_dock_available(void);
+bool mx_dock_post(int phase,double progress,double velocity);
+void mx_set_smooth(bool enabled);
 void mx_pause(bool pause);
 int menu_main(void);
 void *engine(void *unused);

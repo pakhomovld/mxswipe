@@ -1,11 +1,14 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <assert.h>
 static int btn(double t,int cid){
     uint8_t p[20]={17,255,10,0,0,cid};
-    return motion(p,20,t,true);
+    return motion(p,20,t,true,generation);
 }
 static int moveXY(double t,int dx,int dy){
     uint8_t p[20]={17,255,10,16,(uint16_t)dx>>8,dx,(uint16_t)dy>>8,dy};
-    return motion(p,20,t,true);
+    return motion(p,20,t,true,generation);
 }
 static int sent[4],count;
 static bool send_key(int key,unsigned epoch){
@@ -13,6 +16,58 @@ static bool send_key(int key,unsigned epoch){
     assert(count<4);
     sent[count++]=key;
     return true;
+}
+static int recorded[32],frames;
+static bool unavailable;
+bool mx_dock_post(int phase,double x,double speed){
+    assert(x>=-1 && x<=1 && speed>=-5 && speed<=5 && frames<32);
+    recorded[frames++]=phase;
+    return !unavailable;
+}
+static void drain(Output *out){
+    while(head!=tail)assert(deliver(out,jobs[head++%8]));
+}
+static void test_drag(void){
+    Output out={0};
+    mx_set_smooth(true);
+    threshold=55;
+    btn(20,DPI);moveXY(20.1,14,7);assert(btn(20.2,0)==MISSION && head==tail);
+    btn(21,DPI);
+    assert(!moveXY(21.02,-24,2));
+    for(int i=0;i<80;i++)assert(!moveXY(21.03+i*0.002,-1,0));
+    assert(tail-head==2 && jobs[head%8].phase==MX_BEGIN && jobs[(head+1)%8].position>0.9);
+    assert(!btn(21.2,0));drain(&out);
+    assert(frames==3 && recorded[0]==MX_BEGIN && recorded[1]==MX_CHANGE && recorded[2]==MX_END && !count);
+    btn(22,DPI);moveXY(22.1,80,3);moveXY(22.2,-75,0);assert(!btn(22.3,0));
+    drain(&out);assert(recorded[frames-1]==MX_CANCEL);
+    btn(23,DPI);moveXY(23.1,40,0);assert(!btn(23.2,0));drain(&out);
+    assert(recorded[frames-1]==MX_CANCEL);
+    btn(24,DPI);moveXY(24.1,90,0);drain(&out);
+    assert(out.position<0 && out.live);
+    expire(25);assert(gesture.dragging);
+    expire(27);drain(&out);assert(!out.live && recorded[frames-1]==MX_CANCEL);
+    assert(!moveXY(27.1,-81,0) && head==tail);
+    mx.map[EAST]=RIGHT;mx.map[WEST]=LEFT;
+    btn(28,DPI);moveXY(28.1,60,0);drain(&out);assert(out.position>0);
+    moveXY(28.2,-120,0);drain(&out);assert(out.position<0);
+    btn(28.3,0);drain(&out);assert(recorded[frames-1]==MX_END);
+    mx.map[EAST]=MISSION;
+    btn(29,DPI);assert(moveXY(29.1,60,0)==MISSION);btn(29.2,0);assert(head==tail);
+    mx.map[EAST]=LEFT;mx.map[WEST]=RIGHT;mx.map[NORTH]=EXPOSE;
+    btn(30,DPI);assert(moveXY(30.1,2,-100)==EXPOSE);btn(30.2,0);mx.map[NORTH]=OFF;
+    unavailable=true;
+    btn(31,DPI);moveXY(31.1,-70,0);btn(31.2,0);drain(&out);
+    assert(count==1 && sent[0]==RIGHT);
+    btn(32,DPI);moveXY(32.1,30,0);btn(32.2,0);drain(&out);assert(count==1);
+    unavailable=false;count=0;
+    btn(33,DPI);moveXY(33.1,40,0);drain(&out);assert(out.live);
+    moveXY(33.2,30,0);btn(33.3,0);
+    struct action stale=jobs[head%8];
+    mx_pause(true);assert(!deliver(&out,stale));assert(head==tail && !out.live);
+    assert(recorded[frames-1]==MX_CANCEL && count==0);
+    mx_pause(false);mx_set_smooth(false);
+    skipped=0;
+    puts("Smooth Spaces OK");
 }
 int main(void){
     threshold=70;
@@ -34,7 +89,7 @@ int main(void){
     moveXY(7.2,2,1);assert(!btn(7.3,0));
     btn(8,83);assert(!moveXY(8.1,120,0));btn(8.2,0);
     recovery=false;assert(!moveXY(9,100,0));
-    uint8_t bad[4]={17,255,10,0};assert(!motion(bad,4,10,true));
+    uint8_t bad[4]={17,255,10,0};assert(!motion(bad,4,10,true,generation));
     assert(taps==1 && swipes==5 && resets==1);
     threshold=55;
     btn(11,DPI);moveXY(11.1,14,7);assert(btn(11.159,0)==MISSION);
@@ -48,7 +103,7 @@ int main(void){
     assert(!normalize(17,NULL,20,out) && !normalize(12,bad,4,out));
     assert(!normalize(17,report,20,out) && !normalize(16,report,8,out));
     assert(!normalize(17,report,-1,out) && !normalize(17,report,21,out));
-    assert(!motion(out,0,15,true) && !motion(NULL,7,15,true));
+    assert(!motion(out,0,15,true,generation) && !motion(NULL,7,15,true,generation));
     btn(16,DPI);
     for(int i=0;i<40;i++)assert(!moveXY(16.01+i*.001,32767,-32768));
     assert(gesture.fired && !btn(16.2,0));
@@ -72,6 +127,7 @@ int main(void){
     handle_motion(press,20,17.1,true);
     assert(head==tail && skipped==3);
     skipped=0;
+    test_drag();
     pthread_t w;
     enqueue(MISSION,seconds()-1,generation);
     enqueue(LEFT,seconds(),generation);enqueue(RIGHT,seconds(),generation);enqueue(MISSION,seconds(),generation);

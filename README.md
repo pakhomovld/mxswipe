@@ -14,6 +14,12 @@ MXSwipe runs in the macOS menu bar. It works over Bluetooth without Logi Options
 
 **Compatibility** · macOS 12 or later · Apple silicon or Intel · One MX Vertical over Bluetooth
 
+## Try Smooth Spaces on this branch
+
+Hold the top button and move sideways to preview a neighboring desktop. Release past the threshold to switch, or return to the start and release to cancel. A click still opens Mission Control.
+
+This experimental feature uses private Dock events on macOS 26 and 27. It is off by default in the menu and is separate from the public download. [Run the local preview](docs/smooth-spaces.md) without replacing your installed copy.
+
 ## Install
 
 [**Download the latest MXSwipe for Mac**](https://github.com/pakhomovld/mxswipe/releases/latest/download/MXSwipe.dmg). Open the DMG, drag **MXSwipe** into **Applications**, then open it from there. The app is signed with Developer ID and notarized by Apple.

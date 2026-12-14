@@ -24,17 +24,58 @@ static int charge(int format, int pct, int levels){
 }
 static bool valid_dpi(int value){return value>=400 && value<=4000 && value%50==0;}
 static int threshold=55;
+static atomic_uint generation;
+static void frame(int phase,double position,double velocity,unsigned epoch);
+static int slop(void){
+    int value=threshold/4;
+    if(value<18)value=18;
+    if(value>=threshold)value=threshold-1;
+    return value>20 ? 20 : value;
+}
 static bool other, recovery=true;
 static struct {
     int cid,x,y,peak;
-    bool fired,inferred;
+    bool fired,inferred,dragging;
+    int orientation;
+    unsigned epoch;
+    double position,velocity,changed;
     double start,last;
 } gesture;
 static unsigned resets,orphans,taps,swipes,weak;
 static int word(const uint8_t *p){return p[0]*256+p[1];}
-static void clear_gesture(void){memset(&gesture,0,sizeof gesture);}
+static void clear_gesture(void){
+    if(gesture.dragging)frame(MX_CANCEL,gesture.position,0,gesture.epoch);
+    memset(&gesture,0,sizeof gesture);
+}
+// A threshold-length drag covers just over half a desktop. One press can
+// explore either direction but can commit at most one transition.
+static void track(double now){
+    int distance=abs(gesture.x)-slop();
+    double x=distance>0 ? 0.56*distance/(threshold-slop()) : 0;
+    if(x>0.98)x=0.98;
+    if(gesture.x<0)x=-x;
+    x*=gesture.orientation;
+    if(gesture.dragging && gesture.position==x)return;
+    double dt=now-gesture.changed;
+    if(dt<0.008)dt=0.008;
+    double speed=(x-gesture.position)/dt;
+    gesture.velocity=speed>5 ? 5 : speed< -5 ? -5 : speed;
+    gesture.position=x;
+    gesture.changed=now;
+    frame(gesture.dragging ? MX_CHANGE : MX_BEGIN,x,0,gesture.epoch);
+    gesture.dragging=true;
+}
+static void release_drag(double now){
+    bool commit=abs(gesture.x)>=threshold;
+    double speed=now-gesture.changed<0.085 ? gesture.velocity : 0;
+    if(speed*gesture.position<0)speed=0;
+    frame(commit ? MX_END : MX_CANCEL,gesture.position,commit ? speed : 0,gesture.epoch);
+    if(commit)swipes++;
+    gesture.dragging=false;
+    clear_gesture();
+}
 static void expire(double now){
-    if(gesture.cid && now-gesture.last>0.65){
+    if(gesture.cid && now-gesture.last>(gesture.dragging ? 2.5 : 0.65)){
         printf("RESET idle dx=%d dy=%d fired=%d (no tap)\n",gesture.x,gesture.y,gesture.fired);
         ++resets;clear_gesture();
     }
@@ -51,7 +92,7 @@ static int normalize(uint32_t id,const uint8_t *src,long n,uint8_t out[20]){
     }else return 0;
     return size;
 }
-static int motion(const uint8_t *p,int n,double now,bool active){
+static int motion(const uint8_t *p,int n,double now,bool active,unsigned epoch){
     if(!p || !((n==20 && p[0]==17) || (n==7 && p[0]==16)))return 0;
     expire(now);
     if(p[3]==0){
@@ -71,16 +112,24 @@ static int motion(const uint8_t *p,int n,double now,bool active){
             }
             if(!gesture.cid){
                 gesture.cid=cid;gesture.start=gesture.last=now;
+                int east=mapped(EAST);
+                if(active && !extra && mx.smooth && (east==LEFT || east==RIGHT) && mapped(WEST)==-east){
+                    gesture.orientation=east;
+                    gesture.epoch=epoch;
+                    gesture.changed=now;
+                }
                 printf("DOWN cid=%04x\n",cid);
             }
             return 0;
         }
         if(!gesture.cid)return 0;
         double age=now-gesture.start;
-        int limit=threshold/4;
-        if(limit<18)limit=18;
-        if(limit>=threshold)limit=threshold-1;
-        if(limit>20)limit=20;
+        if(gesture.dragging){
+            if(extra || previouslyOther)clear_gesture();
+            else release_drag(now);
+            return 0;
+        }
+        int limit=slop();
         bool tap=!gesture.fired && !gesture.inferred && !extra && !previouslyOther &&
                  age<=0.38 && gesture.peak<=limit;
         printf("UP dx=%d dy=%d %.0fms%s\n",gesture.x,gesture.y,age*1000,
@@ -93,7 +142,7 @@ static int motion(const uint8_t *p,int n,double now,bool active){
     if(p[3]!=0x10 || n<8)return 0;
     int dx=(int16_t)word(p+4),dy=(int16_t)word(p+6);
     if(!gesture.cid){
-        if(!active || other || !recovery || (!dx&&!dy))return 0;
+        if(!active || mx.smooth || other || !recovery || (!dx&&!dy))return 0;
         // RawXY is a diverted HID++ stream. Ordinary pointer reports never enter here.
         gesture.cid=DPI;gesture.inferred=true;gesture.start=now;
         orphans++;puts("RAW without DOWN (swipe only)");
@@ -104,6 +153,10 @@ static int motion(const uint8_t *p,int n,double now,bool active){
     const int64_t limit=1048576;
     int64_t x=(int64_t)gesture.x+dx, y=(int64_t)gesture.y+dy;
     if(x < -limit || x > limit || y < -limit || y > limit){
+        if(gesture.dragging){
+            frame(MX_CANCEL,gesture.position,0,gesture.epoch);
+            gesture.dragging=false;
+        }
         gesture.fired=true; // Ignore the rest of this press, including the tap.
         return 0;
     }
@@ -111,6 +164,10 @@ static int motion(const uint8_t *p,int n,double now,bool active){
     int ax=abs(gesture.x),ay=abs(gesture.y);
     if(ax>gesture.peak)gesture.peak=ax;
     if(ay>gesture.peak)gesture.peak=ay;
+    if(gesture.dragging || (gesture.orientation && ax>slop() && ax*2>ay*3)){
+        track(now);
+        return 0;
+    }
     if(ax>=threshold && ax*2>ay*3){
         gesture.fired=true;swipes++;
         puts(gesture.x>0?"RIGHT":"LEFT");
@@ -130,14 +187,17 @@ static double seconds(void){
     struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t);
     return t.tv_sec+t.tv_nsec/1e9;
 }
-static atomic_uint generation;
 static bool permitted(unsigned epoch){
     return !mx.paused && !mx.quit && !mx.reconnect && generation==epoch;
 }
 static bool send_key(int direction,unsigned epoch);
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake=PTHREAD_COND_INITIALIZER;
-static struct action {int key;double when;unsigned epoch;} jobs[8];
+static struct action {
+    int key,phase;
+    double when,position,velocity;
+    unsigned epoch;
+} jobs[8];
 static unsigned head,tail,posted,failed,skipped;
 static bool closing,busy;
 // The input thread owns gesture state. Invalidate work without touching that state
@@ -146,6 +206,13 @@ static void invalidate_locked(void){
     generation++;
     skipped+=tail-head;
     head=tail;
+    pthread_cond_signal(&wake);
+}
+void mx_set_smooth(bool enabled){
+    pthread_mutex_lock(&lock);
+    mx.smooth=enabled;
+    invalidate_locked();
+    pthread_mutex_unlock(&lock);
 }
 void mx_pause(bool pause){
     pthread_mutex_lock(&lock);
@@ -157,10 +224,65 @@ static void enqueue(int key,double now,unsigned epoch){
     pthread_mutex_lock(&lock);
     if(closing || tail-head>=8 || !permitted(epoch) || keycode(key)<0)skipped++;
     else{
-        jobs[tail++%8]=(struct action){key,now,epoch};
+        jobs[tail++%8]=(struct action){.key=key,.when=now,.epoch=epoch};
         pthread_cond_signal(&wake);
     }
     pthread_mutex_unlock(&lock);
+}
+// A single output worker serializes keyboard and Dock calls. Replace only
+// adjacent changes, preserving the begin and terminal frames in order.
+static void frame(int phase,double position,double velocity,unsigned epoch){
+    struct action event={.phase=phase,.when=seconds(),.epoch=epoch,
+                         .position=position,.velocity=velocity};
+    pthread_mutex_lock(&lock);
+    if(!closing && permitted(epoch)){
+        if(phase==MX_CHANGE && head!=tail && jobs[(tail-1)%8].phase==MX_CHANGE){
+            jobs[(tail-1)%8]=event;
+        }else if(tail-head<8){
+            jobs[tail++%8]=event;
+            pthread_cond_signal(&wake);
+        }else{
+            // A dropped terminal event must never strand the Dock.
+            invalidate_locked();
+        }
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+typedef struct {bool live,fallback;unsigned epoch;double position;} Output;
+static void cancel_output(Output *out){
+    if(out->live)mx_dock_post(MX_CANCEL,out->position,0);
+    *out=(Output){0};
+}
+static bool deliver(Output *out,struct action a){
+    if(!permitted(a.epoch) || seconds()-a.when>0.45){
+        cancel_output(out);
+        return false;
+    }
+    if(!a.phase)return send_key(a.key,a.epoch);
+    if(a.phase==MX_BEGIN){
+        cancel_output(out);
+        out->epoch=a.epoch;
+        out->position=a.position;
+        out->live=mx_dock_post(MX_BEGIN,a.position,0);
+        out->fallback=!out->live;
+        if(out->fallback)puts("Dock unavailable, using shortcuts on release");
+        return true;
+    }
+    if(out->epoch!=a.epoch)return false;
+    if(out->fallback){
+        if(a.phase==MX_CHANGE)return true;
+        *out=(Output){0};
+        return a.phase==MX_CANCEL || send_key(a.position>0 ? RIGHT : LEFT,a.epoch);
+    }
+    if(!out->live)return false;
+    if(!mx_dock_post(a.phase,a.position,a.velocity)){
+        cancel_output(out);
+        return false;
+    }
+    out->position=a.position;
+    if(a.phase!=MX_CHANGE)*out=(Output){0};
+    return true;
 }
 static void handle_motion(const uint8_t *p,int n,double now,bool active){
     static unsigned seen;
@@ -178,27 +300,38 @@ static void handle_motion(const uint8_t *p,int n,double now,bool active){
         if(p[3]!=0)return;
         need_button=false;
     }
-    int dir=motion(p,n,now,active);
+    int dir=motion(p,n,now,active,epoch);
     if(dir && active)enqueue(dir,now,epoch);
 }
 // No IOKit calls on this thread. Never hold lock while posting to WindowServer.
 static void *worker(void *unused){
     (void)unused;
+    Output out={0};
     pthread_mutex_lock(&lock);
     for(;;){
-        while(head==tail && !closing)pthread_cond_wait(&wake,&lock);
+        if((out.live || out.fallback) && (closing || out.epoch!=generation)){
+            pthread_mutex_unlock(&lock);
+            cancel_output(&out);
+            pthread_mutex_lock(&lock);
+            continue;
+        }
         if(closing)break;
+        if(head==tail){pthread_cond_wait(&wake,&lock);continue;}
         struct action a=jobs[head++%8];
-        if(!permitted(a.epoch) || seconds()-a.when>0.45){skipped++;continue;}
+        if(!a.phase && (!permitted(a.epoch) || seconds()-a.when>0.45)){skipped++;continue;}
         busy=true;
         pthread_mutex_unlock(&lock);
-        bool ok=send_key(a.key,a.epoch);
+        bool ok=deliver(&out,a);
         double ms=(seconds()-a.when)*1000;
         pthread_mutex_lock(&lock);
         if(ok)posted++;else failed++;
         busy=false;
         pthread_mutex_unlock(&lock);
-        printf("%s Ctrl+%s %.1fms\n",ok?"POSTED":"FAILED",
+        if(a.phase){
+            if(!ok || a.phase!=MX_CHANGE)
+                printf("DOCK %s %.3f%s\n",a.phase==MX_BEGIN?"begin":a.phase==MX_END?"end":
+                       a.phase==MX_CANCEL?"cancel":"change",a.position,ok?"":" failed");
+        }else printf("%s Ctrl+%s %.1fms\n",ok?"POSTED":"FAILED",
             a.key==EXPOSE?"Down":a.key==MISSION?"Up":a.key==LEFT?"Left":"Right",ms);
         pthread_mutex_lock(&lock);
     }
@@ -462,8 +595,13 @@ int main(int argc,char **argv){
         report_state("STARTING menu",0);
         return menu_main();
     }
-    if(!strcmp(argv[1],"run") || !strcmp(argv[1],"watch")){
-        active=!strcmp(argv[1],"run");
+    bool smooth=!strcmp(argv[1],"smooth");
+    if(smooth || !strcmp(argv[1],"run") || !strcmp(argv[1],"watch")){
+        active=smooth || !strcmp(argv[1],"run");
+        if(smooth){
+            mx.smooth=mx_dock_available();
+            puts(mx.smooth ? "Smooth Spaces beta enabled" : "DockSwipe unavailable on this Mac. Using shortcuts.");
+        }
         if(argc>3)return 1;
         if(argc==3){
             char *end;
@@ -474,7 +612,10 @@ int main(int argc,char **argv){
         mx.sensitivity=threshold;
         if(active){
             pthread_t th;
-            if(!CGPreflightPostEventAccess() && !CGRequestPostEventAccess())return 1;
+            if(!CGPreflightPostEventAccess() && !CGRequestPostEventAccess()){
+                fprintf(stderr,"Allow Accessibility for your terminal, then reopen it and retry.\n");
+                return 1;
+            }
             if(pthread_create(&th,NULL,worker,NULL))return 1;
             session(false);
             close_worker();
@@ -484,6 +625,6 @@ int main(int argc,char **argv){
         }
         return stop?0:2;
     }
-    puts("mxswipe [run|watch] [threshold]");return 1;
+    puts("mxswipe [run|smooth|watch] [threshold]");return 1;
 }
 #endif

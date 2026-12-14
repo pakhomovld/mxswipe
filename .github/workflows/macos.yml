@@ -39,6 +39,7 @@ jobs:
           set -o pipefail
           clang --analyze -Xanalyzer -analyzer-output=text source/mxswipe.c 2>&1 | tee build/engine-analysis.log
           clang --analyze -fobjc-arc -Xanalyzer -analyzer-output=text source/menu.m 2>&1 | tee build/menu-analysis.log
+          clang --analyze -fobjc-arc -Xanalyzer -analyzer-output=text source/dock.m 2>&1 | tee build/dock-analysis.log
           if grep -F 'warning:' build/*-analysis.log; then exit 1; fi
       - name: Verify the public release without installing it
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

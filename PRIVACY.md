@@ -6,7 +6,7 @@ MXSwipe processes gestures on your Mac. It has no account system, advertising SD
 
 | Permission | How MXSwipe uses it |
 | --- | --- |
-| Accessibility | Send Control with an arrow key for Spaces, Mission Control or App Exposé. |
+| Accessibility | Send Control with an arrow key for Spaces, Mission Control or App Exposé. The optional Smooth Spaces preview sends horizontal gesture events to the Dock. |
 | Input Monitoring | Read button and motion reports from the Bluetooth MX Vertical through IOKit. |
 
 These macOS permissions are broad. The app filters for a Logitech Bluetooth MX Vertical and handles its HID++ reports. It does not record typed text, inspect window contents, capture screenshots or upload mouse movements.

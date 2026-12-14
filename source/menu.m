@@ -100,6 +100,7 @@ static NSString *chargeText(int n){
 }
 - (void)loadSettings {
     NSUserDefaults *d=NSUserDefaults.standardUserDefaults;
+    mx.smooth=[d boolForKey:@"smoothSpaces"] && mx_dock_available();
     NSInteger t=[d integerForKey:@"threshold"];
     mx.sensitivity=t>=20 && t<=200?(int)t:55;
     for(int i=0;i<SLOTS;i++){
@@ -174,6 +175,13 @@ static NSString *chargeText(int n){
         [self add:m title:@"Refresh Battery and DPI" action:@selector(refresh:) tag:0];
     }
     [m addItem:NSMenuItem.separatorItem];
+    if(mx_dock_available()){
+        NSMenuItem *smooth=[self add:m title:@"Smooth Spaces (Beta)" action:@selector(toggleSmooth:) tag:0];
+        smooth.state=mx.smooth ? NSControlStateValueOn : NSControlStateValueOff;
+        smooth.toolTip=@"Hold the top button and move sideways. Return to the start to cancel. Requires opposite Space actions.";
+    }else{
+        [self add:m title:@"Smooth Spaces unavailable" action:NULL tag:0];
+    }
     NSMenu *sense=[self sub:m title:[NSString stringWithFormat:@"Swipe Threshold · %d",(int)mx.sensitivity]];
     for(NSNumber *n in @[@25,@35,@45,@55,@70,@90,@120,@160]){
         NSString *s=n.intValue==55?@"55 · Default":n.stringValue;
@@ -229,6 +237,10 @@ static NSString *chargeText(int n){
 - (void)toggleLevel:(NSMenuItem *)i {[NSUserDefaults.standardUserDefaults setBool:!i.state forKey:@"showBattery"];}
 - (void)refresh:(id)sender {mx.refresh=true;}
 - (void)retry:(id)sender {mx.reconnect=true;}
+- (void)toggleSmooth:(id)sender {
+    mx_set_smooth(!mx.smooth);
+    [NSUserDefaults.standardUserDefaults setBool:mx.smooth forKey:@"smoothSpaces"];
+}
 - (void)pauseGestures:(id)sender {mx_pause(!mx.paused);}
 - (void)setResolution:(NSMenuItem *)i {mx.setDpi=(int)i.tag;}
 - (void)sensitivity:(NSMenuItem *)i {
