@@ -1,5 +1,6 @@
 """Check local documentation links and the installer’s release metadata contract."""
 from pathlib import Path
+import hashlib
 import re
 import xml.etree.ElementTree as ET
 
@@ -29,3 +30,13 @@ for field, pattern in [("version", r"\d+\.\d+\.\d+"), ("sha256", r"[a-f0-9]{64}"
     if len(values) != 1 or not re.fullmatch(pattern, values[0]):
         raise ValueError(f"Installer cannot read cask field {field}")
 print(f"Checked {len(docs)} Markdown files, banner and cask metadata.")
+
+# The installer is executable code. Keep both the review link and command pinned.
+readme = (root / "README.md").read_text()
+pins = re.findall(r'pakhomovld/mxswipe/(?:blob/)?([0-9a-f]{40})/install\.sh', readme)
+if pins != ["5509f4c7f2584ea75a84e8fd68752bfb16990f1e"] * 2:
+    raise ValueError("Use the same installer commit for review and execution")
+if hashlib.sha256((root / "install.sh").read_bytes()).hexdigest() != (
+    "d7b301a58ca9ba2c3c4b99490250a89a7f9739b9c3ee752914cc0f60665915ab"
+):
+    raise ValueError("Installer changed. Review the pinned copy before updating README.")

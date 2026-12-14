@@ -18,10 +18,10 @@ Choose one method. If you installed an earlier version with `control.sh`, [migra
 ### One-line install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/pakhomovld/mxswipe/main/install.sh | bash
+curl -qfsSL https://raw.githubusercontent.com/pakhomovld/mxswipe/5509f4c7f2584ea75a84e8fd68752bfb16990f1e/install.sh | bash
 ```
 
-[Review the installer](install.sh) before running it. It checks the DMG checksum, signing identity and Gatekeeper assessment, installs into `/Applications`, then opens MXSwipe. It requires write access to that folder and leaves existing installations untouched. No Homebrew or `sudo` required.
+[Review the pinned installer](https://github.com/pakhomovld/mxswipe/blob/5509f4c7f2584ea75a84e8fd68752bfb16990f1e/install.sh) before running it. It checks the DMG checksum, signing identity and Gatekeeper assessment, installs into `/Applications`, then opens MXSwipe. It requires write access to that folder and leaves existing installations untouched. No Homebrew or `sudo` required.
 
 ### Download the app
 
@@ -81,4 +81,4 @@ To update, quit MXSwipe and replace the app from the [latest release](https://gi
 
 ---
 
-[Build and test](CONTRIBUTING.md) · [Report a bug](https://github.com/pakhomovld/mxswipe/issues/new/choose) · [Release guide](docs/releasing.md) · [![macOS build](https://github.com/pakhomovld/mxswipe/actions/workflows/macos.yml/badge.svg)](https://github.com/pakhomovld/mxswipe/actions/workflows/macos.yml)
+[Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Build and test](CONTRIBUTING.md) · [Report a bug](https://github.com/pakhomovld/mxswipe/issues/new/choose) · [Release guide](docs/releasing.md) · [![macOS build](https://github.com/pakhomovld/mxswipe/actions/workflows/macos.yml/badge.svg)](https://github.com/pakhomovld/mxswipe/actions/workflows/macos.yml)

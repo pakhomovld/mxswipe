@@ -6,6 +6,8 @@ profile=${NOTARY_PROFILE:-MXSwipe}
 case "$mode" in
     local) ;;
     signed)
+        source_sha=$(git rev-parse HEAD)
+        [ -z "$(git status --porcelain)" ] || { echo 'Commit or stash changes before signing.'; exit 1; }
         ids=$(security find-identity -v -p codesigning | awk '/"Developer ID Application: / {print $2}')
         identity=${SIGN_ID:-$ids}
         if ! [[ "$identity" =~ ^[0-9a-fA-F]{40}$ ]] || ! grep -Fxq "$identity" <<<"$ids"; then
@@ -38,6 +40,7 @@ notarize(){
 dmg="$tmp/MXSwipe.dmg"
 if [ "$mode" = signed ]; then
     codesign --force --timestamp --options runtime --sign "$identity" "$app"
+    codesign --verify --strict --all-architectures -R='anchor apple generic and identifier "local.mxswipe.app" and certificate leaf[subject.OU] = "XHYN5H3NUH"' "$app"
     ditto -c -k --keepParent "$app" "$tmp/submit.zip"
     notarize "$tmp/submit.zip" "$app"
     spctl --assess --type execute --verbose "$app"
@@ -55,3 +58,9 @@ if [ "$mode" = signed ]; then
 fi
 mv -f "$dmg" "$out"
 shasum -a 256 "$out"
+if [ "$mode" = signed ]; then
+    [ "$(git rev-parse HEAD)" = "$source_sha" ] && [ -z "$(git status --porcelain)" ] ||
+        { echo 'Checkout changed during packaging. Rebuild before publishing.'; exit 1; }
+    printf '%s %s\n' "$source_sha" "$(shasum -a 256 "$out" | awk '{print $1}')" > "$tmp/provenance"
+    mv -f "$tmp/provenance" build/MXSwipe.provenance
+fi

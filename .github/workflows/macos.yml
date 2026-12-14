@@ -32,6 +32,7 @@ jobs:
           bash -n install.sh
           python3 tools/check-docs.py
           bash -n tools/release.sh
+          bash -n tools/repository-security.sh
           bash -n control.sh
       - name: Analyze engine and AppKit sources
         run: |

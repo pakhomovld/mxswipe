@@ -1,9 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export GH_HOST=github.com
 repo=pakhomovld/mxswipe
 tag=v$(plutil -extract CFBundleShortVersionString raw source/AppInfo.plist.in)
+[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 sha=$(git rev-parse HEAD)
+head=$sha
+remote="https://github.com/$repo.git"
+push_ref(){ git -c credential.helper= -c "credential.helper=!gh auth git-credential" push "$remote" "$1"; }
 command -v gh >/dev/null || { echo 'Install GitHub CLI with brew install gh, then gh auth login.'; exit 1; }
 gh auth status --hostname github.com
 [ "$(git branch --show-current)" = main ] || { echo 'Switch to main first.'; exit 1; }
@@ -12,14 +17,14 @@ gh auth status --hostname github.com
 if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
     echo 'Release already exists. Bump the version first.'; exit 1
 fi
-if [ -n "$(git ls-remote --tags https://github.com/$repo.git "refs/tags/$tag")" ]; then
-    echo 'Tag already exists.'; exit 1
-fi
+remote_tag=$(git ls-remote --refs "$remote" "refs/tags/$tag")
 case "${1:-build}" in
     build) bash tools/package.sh signed ;;
-    existing)
+    existing|tested)
+        record="releases/$tag.txt"
+        if [ "$1" = tested ]; then record=build/MXSwipe.provenance; fi
         # Pin the tested artifact to the exact commit used to build it.
-        read -r sha digest < "releases/$tag.txt"
+        read -r sha digest < "$record"
         [[ "$sha" =~ ^[a-f0-9]{40}$ && "$digest" =~ ^[a-f0-9]{64}$ ]] || exit 1
         git merge-base --is-ancestor "$sha" HEAD
         git diff --exit-code "$sha" HEAD -- source Makefile tools/package.sh tools/check-arch.sh tools/icon.m
@@ -28,15 +33,31 @@ case "${1:-build}" in
         xcrun stapler validate build/MXSwipe.dmg
         spctl --assess --type open --context context:primary-signature --verbose build/MXSwipe.dmg
         ;;
-    *) echo 'Use build or existing.'; exit 1 ;;
+    *) echo 'Use build, tested or existing.'; exit 1 ;;
 esac
 (cd build && shasum -a 256 MXSwipe.dmg > SHA256SUMS)
 python3 tools/cask.py build/MXSwipe.dmg > build/mxswipe.rb
 ruby -c build/mxswipe.rb
-gh release create "$tag" build/MXSwipe.dmg build/SHA256SUMS --repo "$repo" --target "$sha" --title "MXSwipe $tag" --generate-notes
+[ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain)" ] || exit 1
+codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "XHYN5H3NUH"' build/MXSwipe.dmg
+checksum=$(cat build/SHA256SUMS)
+ref="refs/tags/$tag"
+if ! git show-ref --verify --quiet "$ref"; then
+    [ -z "$remote_tag" ] || { echo "Fetch and verify the existing tag before retrying."; exit 1; }
+    git tag -s "$tag" "$sha" -m "MXSwipe $tag" -m "$checksum"
+fi
+[ "$(git rev-parse "$ref^{commit}")" = "$sha" ] || { echo 'Tag commit mismatch.'; exit 1; }
+git verify-tag "$ref"
+git for-each-ref --format='%(contents)' "$ref" | grep -Fx "$checksum" >/dev/null ||
+    { echo 'Tag checksum mismatch. Preserve the original artifact.'; exit 1; }
+if [ -z "$remote_tag" ]; then push_ref "$ref:$ref"; fi
+[ "$(git ls-remote --refs "$remote" "$ref" | awk '{print $1}')" = "$(git rev-parse "$ref")" ] ||
+    { echo 'Remote tag mismatch.'; exit 1; }
+(cd build && shasum -a 256 -c SHA256SUMS)
+gh release create "$tag" build/MXSwipe.dmg build/SHA256SUMS --repo "$repo" --verify-tag --title "MXSwipe $tag" --generate-notes
 # Publish the cask only once its release URL exists. Never force a branch update.
 mkdir -p Casks
 cp build/mxswipe.rb Casks/mxswipe.rb
 git add Casks/mxswipe.rb
 git commit -m "Update Homebrew cask for $tag" --only Casks/mxswipe.rb
-git -c credential.helper= -c "credential.helper=!gh auth git-credential" push "https://github.com/$repo.git" HEAD:main
+push_ref HEAD:main
