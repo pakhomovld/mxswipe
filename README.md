@@ -7,12 +7,20 @@ The top button opens Mission Control on a short click. Hold it and move left to 
 
 ## Standalone installation
 
-The 1.1.0 app and universal DMG have passed Apple notarization. If no release is listed yet, build locally with `make dmg` using Xcode Command Line Tools and Python 3. This creates an ad-hoc signed universal `build/MXSwipe-local.dmg` for your own Mac. It leaves installed apps untouched.
+Download [MXSwipe.dmg](https://github.com/pakhomovld/mxswipe/releases/download/v1.1.0/MXSwipe.dmg), drag MXSwipe into Applications, eject the image, then open the installed app. The universal app and DMG are notarized by Apple. If upgrading from control.sh, follow the migration steps below before copying the app.
 
-After publication, download MXSwipe.dmg from [Releases](https://github.com/pakhomovld/mxswipe/releases), drag MXSwipe into Applications, eject the image, then open the installed app. Alternatively use the same repository as a Homebrew tap after the first cask lands.
+### Homebrew
+
+Homebrew 6 requires [explicit trust](https://docs.brew.sh/Tap-Trust) for third-party casks by default. Review [the cask](Casks/mxswipe.rb) before granting trust to MXSwipe. Skip the tap command if the repository is already tapped.
 
     brew tap pakhomovld/mxswipe https://github.com/pakhomovld/mxswipe.git
+    brew trust --cask pakhomovld/mxswipe/mxswipe
+    brew fetch --cask pakhomovld/mxswipe/mxswipe
+
+After the download succeeds, complete the migration below if you used control.sh. Then install and launch the app.
+
     brew install --cask pakhomovld/mxswipe/mxswipe
+    open /Applications/MXSwipe.app
 
 ### Moving from control.sh
 
