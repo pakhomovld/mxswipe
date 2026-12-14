@@ -24,12 +24,35 @@ unload(){
     idle
 }
 start(){
-    launchctl enable "$svc"
-    launchctl bootstrap "$dom" "$agent"
+    local offset=0 pid=''
+    if [ -f "$state/service.log" ]; then offset=$(wc -c < "$state/service.log"); fi
+    launchctl enable "$svc" || return 1
+    launchctl bootstrap "$dom" "$agent" || return 1
+    for n in {1..15}; do
+        pid=$(current_pid)
+        if [ -n "$pid" ]; then break; fi
+        sleep .1
+    done
+    printf '%s %s\n' "${pid:-none}" "$offset" > "$state/launch.offset"
+}
+current_pid(){
+    launchctl print "$svc" 2>/dev/null | awk '$1=="pid" && $2=="=" && $3~/^[0-9]+$/ {print $3;exit}'
 }
 status(){
-    launchctl print "$svc" 2>/dev/null | grep -E 'state =|pid =|last exit code' | head -3 || true
-    if [ -e "$state/service.log" ]; then tail -4 "$state/service.log"; fi
+    local pid tracked offset fresh=''
+    pid=$(current_pid)
+    if [ -z "$pid" ]; then echo 'MXSwipe is not running.'; return; fi
+    echo "MXSwipe running (pid $pid)"
+    if [ ! -f "$state/launch.offset" ] || ! read -r tracked offset < "$state/launch.offset" ||
+       [ "$tracked" != "$pid" ] || ! [[ "$offset" =~ ^[0-9]+$ ]]; then
+        echo 'No startup log for this PID. Run bash control.sh doctor.'
+        return
+    fi
+    if [ -f "$state/service.log" ]; then
+        fresh=$(tail -c "+$((offset+1))" "$state/service.log" | tail -6)
+    fi
+    if [ -n "$fresh" ]; then printf '%s\n' "$fresh"
+    else echo 'No READY from this start. Check Accessibility, Input Monitoring and Bluetooth.'; fi
 }
 restore(){
     [ -d "$bak/MXSwipe.app" ] && [ -f "$bak/agent.plist" ] || fail 'No complete backup.'
@@ -74,6 +97,21 @@ install)
         fail 'Installation failed.'
     fi
     ;;
+doctor)
+    [ -x "$app/Contents/MacOS/mxswipe" ] && [ -f "$agent" ] || fail 'Missing installed app or LaunchAgent.'
+    codesign --verify --strict --verbose=2 "$app"
+    plutil -lint "$agent"
+    if pgrep -u "$(id -u)" -f '/logioptionsplus_agent( |$)' >/dev/null; then fail 'Options+ agent is running.'; fi
+    echo 'Restarting the installed app without rebuilding it. Release the mouse button.'
+    unload
+    start
+    sleep 6
+    status
+    ;;
+permissions)
+    open -R "$app"
+    open 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'
+    ;;
 start|restart) unload; start; sleep 2; status ;;
 stop) unload; launchctl disable "$svc" ;;
 status) status ;;
@@ -86,5 +124,5 @@ uninstall)
     if [ -f "$agent" ]; then mv "$agent" "$saved/"; fi
     echo "Moved installed files to $saved"
     ;;
-*) fail 'Use install, start, restart, stop, rollback, uninstall or status.';;
+*) fail 'Use doctor, permissions, install, start, restart, stop, rollback, uninstall or status.';;
 esac
