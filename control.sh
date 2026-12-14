@@ -66,9 +66,14 @@ restore(){
     start
 }
 case "${1:-status}" in
-install)
+install|upgrade)
     if pgrep -u "$(id -u)" -f '/logioptionsplus_agent( |$)' >/dev/null; then fail 'Quit Options+ first.'; fi
-    [ ! -e "$bak" ] || fail "Backup already exists: $bak. Move it aside before another upgrade."
+    if [ -e "$bak" ]; then
+        [ "$1" = upgrade ] || fail 'Backup exists. Use bash control.sh upgrade to keep it.'
+        [ -d "$app" ] && [ -f "$agent" ] || fail 'Missing current installation.'
+        bak=$(mktemp -d "$state/upgrade.XXXXXXXX")
+        rmdir "$bak"
+    fi
     if [ -e "$app" ] || [ -e "$agent" ]; then
         [ -d "$app" ] && [ -f "$agent" ] || fail 'Incomplete earlier installation. No changes.'
         [ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = local.mxswipe.app ] || fail 'Different bundle ID.'
@@ -89,7 +94,7 @@ install)
     fi
     if mv "$stage/MXSwipe.app" "$app" && mv "$stage/agent.plist" "$agent" && start; then
         rmdir "$stage"
-        sleep 2
+        sleep 6
         status
         echo "MXSwipe 1.0 installed. Check the mouse icon and permissions."
     else
@@ -112,6 +117,10 @@ permissions)
     open -R "$app"
     open 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'
     ;;
+input)
+    open -R "$app"
+    open 'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'
+    ;;
 start|restart) unload; start; sleep 2; status ;;
 stop) unload; launchctl disable "$svc" ;;
 status) status ;;
@@ -124,5 +133,5 @@ uninstall)
     if [ -f "$agent" ]; then mv "$agent" "$saved/"; fi
     echo "Moved installed files to $saved"
     ;;
-*) fail 'Use doctor, permissions, install, start, restart, stop, rollback, uninstall or status.';;
+*) fail 'Use doctor, permissions, input, install, upgrade, start, restart, stop, rollback, uninstall or status.';;
 esac

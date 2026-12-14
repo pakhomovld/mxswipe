@@ -104,7 +104,9 @@ static int motion(const uint8_t *p,int n,double now,bool active){
     return 0;
 }
 static int keycode(int action){return action==EXPOSE?125:action==MISSION?126:action==LEFT?123:124;}
+#ifndef TEST
 static volatile sig_atomic_t stop;
+#endif
 static double seconds(void){
     struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t);
     return t.tv_sec+t.tv_nsec/1e9;
@@ -159,6 +161,18 @@ static void close_worker(void){
 #include <IOKit/hid/IOHIDKeys.h>
 #include <ApplicationServices/ApplicationServices.h>
 static volatile sig_atomic_t rearm;
+// Report transitions, not every retry of a sleeping or disconnected device.
+static void report_state(const char *what, unsigned code){
+    static const char *previous;
+    static unsigned last;
+    if(previous && !strcmp(previous,what) && last==code)return;
+    previous=what;last=code;
+    fprintf(stderr,"MXSwipe[%d] %s",(int)getpid(),what);
+    if(code)fprintf(stderr," (0x%08x)",code);
+    fputc('\n',stderr);
+}
+static const char *reason;
+static unsigned reasonCode;
 static void done(int sig){(void)sig;stop=1;}
 static void again(int sig){(void)sig;rearm=1;}
 static IOHIDDeviceRef mouse;
@@ -230,7 +244,9 @@ static bool connect_mouse(IOHIDDeviceRef device){
        CFStringFind(name,CFSTR("MX Vertical"),kCFCompareCaseInsensitive).location==kCFNotFound)
         return false;
     puts("MX Vertical Bluetooth");
-    if(IOHIDDeviceOpen(device,kIOHIDOptionsTypeNone)){puts("Open failed");return false;}
+    IOReturn err=IOHIDDeviceOpen(device,kIOHIDOptionsTypeNone);
+    if(err){reason="DEVICE_OPEN_FAILED";reasonCode=(unsigned)err;return false;}
+    reason="HIDPP_NO_RESPONSE";reasonCode=0;
     mouse=device;removed=false;
     IOHIDDeviceScheduleWithRunLoop(mouse,CFRunLoopGetCurrent(),kCFRunLoopDefaultMode);
     IOHIDDeviceRegisterInputReportCallback(mouse,rx,sizeof rx,input,NULL);
@@ -291,7 +307,9 @@ static void session(bool gui){
     CFDictionaryRef match=CFDictionaryCreate(NULL,keys,values,1,
         &kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
     IOHIDManagerSetDeviceMatching(manager,match);
-    IOHIDManagerOpen(manager,0);
+    IOReturn opened=IOHIDManagerOpen(manager,0);
+    reason=opened?"HID_MANAGER_OPEN_FAILED":"BLUETOOTH_MOUSE_NOT_FOUND";
+    reasonCode=(unsigned)opened;
     CFRelease(num);CFRelease(match);
     CFSetRef devices=IOHIDManagerCopyDevices(manager);
     if(devices){
@@ -303,15 +321,23 @@ static void session(bool gui){
     }
 
     int old=-1;
-    if(!mouse)goto cleanup;
+    if(!mouse){
+        if(!CGPreflightListenEventAccess())report_state("CHECK_INPUT_MONITORING",reasonCode);
+        else report_state(reason,reasonCode);
+        goto cleanup;
+    }
     if(active){
-        if(!request(feature,2,0,DPI,0) || word(reply+4)!=DPI)goto cleanup;
+        if(!request(feature,2,0,DPI,0) || word(reply+4)!=DPI){
+            report_state("HIDPP_BUTTON_READ_FAILED",0);goto cleanup;
+        }
         old=reply[6]&0x11;
-        if(!request(feature,3,0,DPI,0x33))goto cleanup;
+        if(!request(feature,3,0,DPI,0x33)){
+            report_state("HIDPP_BUTTON_SETUP_FAILED",0);goto cleanup;
+        }
     }
     ready=true;
     mx.state=CONNECTED;
-    fprintf(stderr,"MXSwipe: READY threshold=%d\n",(int)mx.sensitivity);
+    report_state("READY",0);
     double nextBattery=seconds()+0.6;
     bool initial=true;
     while(!stop && !mx.quit && !removed && !mx.reconnect){
@@ -335,6 +361,7 @@ static void session(bool gui){
         }
     }
 cleanup:
+    if(removed)report_state("MOUSE_DISCONNECTED",0);
     ready=false;
     mx.state=WAIT;
     if(mouse){
@@ -350,13 +377,18 @@ cleanup:
 void *engine(void *unused){
     (void)unused;
     pthread_t keys;
-    if(pthread_create(&keys,NULL,worker,NULL)){mx.finished=true;return NULL;}
+    if(pthread_create(&keys,NULL,worker,NULL)){report_state("KEY_WORKER_FAILED",0);mx.finished=true;return NULL;}
+    fprintf(stderr,"MXSwipe[%d] Accessibility=%s InputMonitoring=%s\n",(int)getpid(),
+        CGPreflightPostEventAccess()?"yes":"no", CGPreflightListenEventAccess()?"yes":"no");
     active=true;
     recovery=getenv("MX_STRICT")==NULL;
     while(!stop && !mx.quit){
         mx.reconnect=false;
         threshold=mx.sensitivity;
-        if(!CGPreflightPostEventAccess())mx.state=ACCESS;
+        if(!CGPreflightPostEventAccess()){
+            mx.state=ACCESS;
+            report_state("ACCESSIBILITY_REQUIRED: allow ~/Applications/MXSwipe.app, then restart",0);
+        }
         else session(true);
         if(mx.state==WAIT)mx.state=RETRY;
         for(int i=0;i<40 && !stop && !mx.quit && !mx.reconnect;i++)usleep(100000);
@@ -368,6 +400,7 @@ int main(int argc,char **argv){
     signal(SIGUSR1,again);signal(SIGINT,done);signal(SIGTERM,done);signal(SIGHUP,done);
     if(argc==1 || !strcmp(argv[1],"service") || !strncmp(argv[1],"-psn",4)){
         freopen("/dev/null","w",stdout);
+        report_state("STARTING menu",0);
         return menu_main();
     }
     if(!strcmp(argv[1],"run") || !strcmp(argv[1],"watch")){
