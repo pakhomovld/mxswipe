@@ -43,8 +43,20 @@ main() {
     if [ "$verify" = no ]; then
         for app in /Applications/MXSwipe.app "$HOME/Applications/MXSwipe.app"; do
             if [ -e "$app" ] || [ -L "$app" ]; then
-                echo "Already installed at $app. No changes made."
-                echo 'Use brew upgrade --cask mxswipe for Homebrew, or update from the DMG.'
+                # Other projects also ship a bundle named MXSwipe.app.
+                if [ -L "$app" ] || [ ! -d "$app" ]; then
+                    fail "The path $app is already in use. Nothing was replaced."
+                fi
+                bundle=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" 2>/dev/null || true)
+                if [ "$bundle" != local.mxswipe.app ]; then
+                    fail "A different or unrecognized app occupies $app. Nothing was replaced. Move it aside in Finder before installing MXSwipe for MX Vertical."
+                fi
+                echo "MXSwipe for MX Vertical is already at $app. Nothing was replaced."
+                if [ "$app" = "$HOME/Applications/MXSwipe.app" ]; then
+                    echo 'For older installs, see https://github.com/pakhomovld/mxswipe/blob/main/docs/migration.md'
+                else
+                    echo 'Installed with Homebrew? Run brew upgrade --cask mxswipe. Otherwise, download the latest DMG.'
+                fi
                 exit 0
             fi
         done
@@ -67,7 +79,9 @@ main() {
 
     echo "Downloading MXSwipe ${version}..."
     download "https://github.com/pakhomovld/mxswipe/releases/download/v$version/MXSwipe.dmg" "$tmp/MXSwipe.dmg"
-    (cd "$tmp" && printf '%s  MXSwipe.dmg\n' "$hash" | shasum -a 256 -c -)
+    echo 'Checking the download and developer signature...'
+    (cd "$tmp" && printf '%s  MXSwipe.dmg\n' "$hash" | shasum -a 256 -c -) ||
+        fail 'The download did not match the published checksum. Nothing was installed.'
     codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "XHYN5H3NUH"' "$tmp/MXSwipe.dmg"
     spctl --assess --type open --context context:primary-signature "$tmp/MXSwipe.dmg"
     mkdir "$tmp/volume"
@@ -88,7 +102,8 @@ main() {
     mv -n "$stage/MXSwipe.app" /Applications/
     [ ! -e "$stage/MXSwipe.app" ] || fail 'Could not install the app.'
     check_app "$dest"
-    echo "Installed $dest. Review permissions in Setup Assistant."
+    echo "Installed MXSwipe $version for MX Vertical. Opening the app..."
+    echo 'Connect your mouse over Bluetooth and follow Setup Assistant to enable gestures.'
     open "$dest"
 }
 
