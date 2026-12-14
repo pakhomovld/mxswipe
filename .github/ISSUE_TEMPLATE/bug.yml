@@ -1,0 +1,40 @@
+name: Bug report
+description: Report a reproducible problem with MXSwipe
+body:
+  - type: input
+    id: versions
+    attributes:
+      label: MXSwipe and macOS versions
+      placeholder: MXSwipe 1.1.0, macOS 15.6, Apple silicon
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installation method
+      options:
+        - Homebrew
+        - DMG
+        - Shell installer
+        - Local build or legacy LaunchAgent
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Mouse model and connection
+      placeholder: MX Vertical over Bluetooth
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: What did you do, what did you expect, and what happened?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Menu status and relevant log lines
+      description: Remove usernames, personal paths, and unrelated app content.
+      render: text

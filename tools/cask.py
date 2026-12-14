@@ -18,7 +18,7 @@ print(f'''cask "mxswipe" do
   desc "Bluetooth MX Vertical gestures for Spaces and Mission Control"
   homepage "https://github.com/pakhomovld/mxswipe"
 
-  depends_on macos: ">= :monterey"
+  depends_on macos: :monterey
 
   app "MXSwipe.app"
 

@@ -20,5 +20,11 @@ jobs:
           make dmg
           python3 tools/cask.py build/MXSwipe-local.dmg > build/mxswipe.rb
           ruby -c build/mxswipe.rb
+          ruby -c Casks/mxswipe.rb
+          bash -n install.sh
+          python3 tools/check-docs.py
           bash -n tools/release.sh
           bash -n control.sh
+      - name: Verify the public release without installing it
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: bash install.sh --verify-only
