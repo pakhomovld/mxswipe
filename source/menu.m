@@ -101,6 +101,8 @@ static NSString *chargeText(int n){
 - (void)loadSettings {
     NSUserDefaults *d=NSUserDefaults.standardUserDefaults;
     mx.smooth=[d boolForKey:@"smoothSpaces"] && mx_dock_available();
+    NSInteger dist=[d integerForKey:@"smoothDistance"];
+    mx.smoothDistance=dist>=100 && dist<=1000 ? (int)dist : DEFAULT_DISTANCE;
     NSInteger t=[d integerForKey:@"threshold"];
     mx.sensitivity=t>=20 && t<=200?(int)t:55;
     for(int i=0;i<SLOTS;i++){
@@ -175,19 +177,33 @@ static NSString *chargeText(int n){
         [self add:m title:@"Refresh Battery and DPI" action:@selector(refresh:) tag:0];
     }
     [m addItem:NSMenuItem.separatorItem];
-    if(mx_dock_available()){
-        NSMenuItem *smooth=[self add:m title:@"Smooth Spaces (Beta)" action:@selector(toggleSmooth:) tag:0];
-        smooth.state=mx.smooth ? NSControlStateValueOn : NSControlStateValueOff;
-        smooth.toolTip=@"Hold the top button and move sideways. Return to the start to cancel. Requires opposite Space actions.";
-    }else{
-        [self add:m title:@"Smooth Spaces unavailable" action:NULL tag:0];
+    BOOL smooth=mx.smooth;
+    NSMenu *style=[self sub:m title:smooth ? @"Swipe Mode · Smooth" : @"Swipe Mode · Classic"];
+    [self add:style title:@"Classic" action:@selector(setSwipeMode:) tag:0].state=!smooth;
+    BOOL available=mx_dock_available();
+    [self add:style title:available ? @"Smooth (Beta)" : @"Smooth unavailable"
+        action:available ? @selector(setSwipeMode:) : NULL tag:1].state=smooth;
+    [style addItem:NSMenuItem.separatorItem];
+    [self add:style title:@"Classic switches at the threshold" action:NULL tag:0];
+    [self add:style title:@"Smooth follows your hand until release" action:NULL tag:0];
+    if(smooth){
+        int east=mx.map[EAST];
+        if((east!=LEFT && east!=RIGHT) || mx.map[WEST]!=-east){
+            [self add:m title:@"Assign opposite Spaces to Left and Right" action:NULL tag:0];
+        }
+        NSMenu *travel=[self sub:m title:[NSString stringWithFormat:@"Smooth Travel · %d",(int)mx.smoothDistance]];
+        for(NSNumber *n in @[@150,@200,@250,@300,@350,@400,@500,@700,@1000]){
+            NSString *title=n.intValue==DEFAULT_DISTANCE ? @"350 · Default" : n.stringValue;
+            [self add:travel title:title action:@selector(setTravel:) tag:n.integerValue].state=mx.smoothDistance==n.intValue;
+        }
+        [self add:travel title:@"Higher values require more movement" action:NULL tag:0];
     }
-    NSMenu *sense=[self sub:m title:[NSString stringWithFormat:@"Swipe Threshold · %d",(int)mx.sensitivity]];
+    NSMenu *sense=[self sub:m title:[NSString stringWithFormat:smooth ? @"Shortcut Threshold · %d" : @"Swipe Threshold · %d",(int)mx.sensitivity]];
     for(NSNumber *n in @[@25,@35,@45,@55,@70,@90,@120,@160]){
         NSString *s=n.intValue==55?@"55 · Default":n.stringValue;
         [self add:sense title:s action:@selector(sensitivity:) tag:n.integerValue].state=mx.sensitivity==n.intValue;
     }
-    [self add:sense title:@"Lower values require less movement" action:NULL tag:0];
+    [self add:sense title:smooth ? @"Applies to shortcut gestures only" : @"Lower values require less movement" action:NULL tag:0];
     NSMenu *gestures=[self sub:m title:@"Button Actions"];
     NSArray *titles=@[@"Click",@"←  Left",@"→  Right",@"↑  Up",@"↓  Down"];
     for(int i=0;i<SLOTS;i++){
@@ -237,8 +253,13 @@ static NSString *chargeText(int n){
 - (void)toggleLevel:(NSMenuItem *)i {[NSUserDefaults.standardUserDefaults setBool:!i.state forKey:@"showBattery"];}
 - (void)refresh:(id)sender {mx.refresh=true;}
 - (void)retry:(id)sender {mx.reconnect=true;}
-- (void)toggleSmooth:(id)sender {
-    mx_set_smooth(!mx.smooth);
+- (void)setTravel:(NSMenuItem *)item {
+    mx.smoothDistance=(int)item.tag;
+    [NSUserDefaults.standardUserDefaults setInteger:item.tag forKey:@"smoothDistance"];
+}
+- (void)setSwipeMode:(NSMenuItem *)item {
+    if((bool)item.tag==mx.smooth)return;
+    mx_set_smooth(item.tag!=0 && mx_dock_available());
     [NSUserDefaults.standardUserDefaults setBool:mx.smooth forKey:@"smoothSpaces"];
 }
 - (void)pauseGestures:(id)sender {mx_pause(!mx.paused);}

@@ -16,7 +16,7 @@ MXSwipe runs in the macOS menu bar. It works over Bluetooth without Logi Options
 
 ## Try Smooth Spaces on this branch
 
-Hold the top button and move sideways to preview a neighboring desktop. Release past the threshold to switch, or return to the start and release to cancel. A click still opens Mission Control.
+Run `make try-menu` after quitting the installed copy. Choose **Swipe Mode → Classic** for immediate keyboard shortcuts or **Smooth (Beta)** to drag a desktop with the mouse. Release after a half-screen drag or a quick flick to switch. Move back to cancel. A click still opens Mission Control.
 
 This experimental feature uses private Dock events on macOS 26 and 27. It is off by default in the menu and is separate from the public download. [Run the local preview](docs/smooth-spaces.md) without replacing your installed copy.
 
@@ -70,7 +70,8 @@ Each press switches at most one Space. To reverse the swipe direction, choose **
 | Menu item | What you can change |
 | --- | --- |
 | **Button Actions** | Assign a gesture to Mission Control, App Exposé, or either neighboring Space. Choose Off to disable it. |
-| **Swipe Threshold** | Start at 55. Lower it for shorter movements or raise it to avoid accidental swipes. |
+| **Swipe Threshold** | Classic switches at 55 by default. The setting also controls shortcut gestures in Smooth mode. |
+| **Smooth Travel** | Start at 350. Try 300 for less hand movement or 400 for a slower drag. |
 | **Sensor** | Change DPI when supported. Higher DPI can shorten the physical distance needed for a swipe. |
 | **Show Battery in Menu Bar** | Show the charge next to the mouse icon when a percentage is available. |
 | **Launch at Login** | Start automatically on macOS 13 or later. On macOS 12, add MXSwipe to Login Items manually. |

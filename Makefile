@@ -21,7 +21,7 @@ $(BIN): source/menu.m source/dock.m THIRD_PARTY_NOTICES.txt source/mxswipe.c sou
 	codesign --verify --strict --verbose=2 $(APP)
 test:
 	mkdir -p $(BUILD)
-	$(CC) -std=gnu11 -DTEST -Wall -Wextra -pthread source/mxswipe.c -o $(BUILD)/tests
+	$(CC) -std=gnu11 -DTEST -Wall -Wextra -pthread source/mxswipe.c -o $(BUILD)/tests -lm
 	$(BUILD)/tests
 	python3 test_agent.py
 release: test all
@@ -35,8 +35,14 @@ signed-dmg:
 publish:
 	bash tools/release.sh
 
-.PHONY: try-smooth
-try-smooth: $(BIN)
+.PHONY: try-smooth try-classic try-menu preview
+preview: $(BIN)
 	@if pgrep -ix mxswipe >/dev/null; then echo 'Quit MXSwipe from the menu bar first.'; exit 1; fi
 	@echo "macOS $$(sw_vers -productVersion) · Hold the top button and move sideways. Ctrl+C to quit."
-	$(BIN) smooth 55
+try-smooth: preview
+	$(BIN) smooth
+try-classic: preview
+	$(BIN) run 55
+try-menu: preview
+	@echo "Choose Swipe Mode in the mouse menu. Quit MXSwipe there to exit."
+	$(BIN)

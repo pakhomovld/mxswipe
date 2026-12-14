@@ -11,7 +11,8 @@
 #define DPI 0xfd
 #define VIRTUAL 0xd7
 #include "mx.h"
-Config mx = {.sensitivity=55, .map={MISSION,RIGHT,LEFT,OFF,OFF}, .battery=NO_BATTERY};
+#include "smoothing.h"
+Config mx = {.sensitivity=55, .smoothDistance=DEFAULT_DISTANCE, .map={MISSION,RIGHT,LEFT,OFF,OFF}, .battery=NO_BATTERY};
 static int mapped(int slot){
     return atomic_load(&mx.map[slot]);
 }
@@ -36,9 +37,9 @@ static bool other, recovery=true;
 static struct {
     int cid,x,y,peak;
     bool fired,inferred,dragging;
-    int orientation;
+    int orientation,distance,dead;
     unsigned epoch;
-    double position,velocity,changed;
+    double position,velocity,changed,anchor;
     double start,last;
 } gesture;
 static unsigned resets,orphans,taps,swipes,weak;
@@ -47,28 +48,36 @@ static void clear_gesture(void){
     if(gesture.dragging)frame(MX_CANCEL,gesture.position,0,gesture.epoch);
     memset(&gesture,0,sizeof gesture);
 }
-// A threshold-length drag covers just over half a desktop. One press can
-// explore either direction but can commit at most one transition.
+// Sample velocity over a short window instead of deriving the release
+// speed from the final Bluetooth packet (which may be tiny or delayed).
 static void track(double now){
-    int distance=abs(gesture.x)-slop();
-    double x=distance>0 ? 0.56*distance/(threshold-slop()) : 0;
-    if(x>0.98)x=0.98;
-    if(gesture.x<0)x=-x;
-    x*=gesture.orientation;
+    double x=gesture.orientation*travel_progress(gesture.x,gesture.dead,gesture.distance);
     if(gesture.dragging && gesture.position==x)return;
     double dt=now-gesture.changed;
-    if(dt<0.008)dt=0.008;
-    double speed=(x-gesture.position)/dt;
-    gesture.velocity=speed>5 ? 5 : speed< -5 ? -5 : speed;
+    if(dt>=0.008){
+        double v=clamp_value((x-gesture.anchor)/dt,6);
+        double weight=1-exp(-dt/0.033);
+        gesture.velocity+=weight*(v-gesture.velocity);
+        gesture.anchor=x;
+        gesture.changed=now;
+    }
     gesture.position=x;
-    gesture.changed=now;
     frame(gesture.dragging ? MX_CHANGE : MX_BEGIN,x,0,gesture.epoch);
     gesture.dragging=true;
 }
 static void release_drag(double now){
-    bool commit=abs(gesture.x)>=threshold;
-    double speed=now-gesture.changed<0.085 ? gesture.velocity : 0;
-    if(speed*gesture.position<0)speed=0;
+    double idle=now-gesture.changed;
+    double speed=clamp_value(gesture.velocity,5);
+    if(idle>0.025)speed*=exp(-(idle-0.025)/0.035);
+    if(idle>=0.12)speed=0;
+    double forward=gesture.position>0 ? speed : -speed;
+    double progress=fabs(gesture.position);
+    // A short, deliberate flick can complete. Settled drags use distance,
+    // and a decisive reversal or a return to the origin always cancels.
+    bool commit=(progress>=0.50 && forward> -1.2) ||
+                (progress>=0.22 && forward>=2.0 && progress+0.09*forward>=0.50);
+    if(forward<0)speed=0;
+    printf("RELEASE dx=%d travel=%d speed=%.2f\n",gesture.x,gesture.distance,speed);
     frame(commit ? MX_END : MX_CANCEL,gesture.position,commit ? speed : 0,gesture.epoch);
     if(commit)swipes++;
     gesture.dragging=false;
@@ -115,6 +124,8 @@ static int motion(const uint8_t *p,int n,double now,bool active,unsigned epoch){
                 int east=mapped(EAST);
                 if(active && !extra && mx.smooth && (east==LEFT || east==RIGHT) && mapped(WEST)==-east){
                     gesture.orientation=east;
+                    gesture.distance=mx.smoothDistance;
+                    gesture.dead=gesture.distance>18 ? 18 : gesture.distance-1;
                     gesture.epoch=epoch;
                     gesture.changed=now;
                 }
@@ -129,7 +140,7 @@ static int motion(const uint8_t *p,int n,double now,bool active,unsigned epoch){
             else release_drag(now);
             return 0;
         }
-        int limit=slop();
+        int limit=gesture.orientation ? gesture.dead : slop();
         bool tap=!gesture.fired && !gesture.inferred && !extra && !previouslyOther &&
                  age<=0.38 && gesture.peak<=limit;
         printf("UP dx=%d dy=%d %.0fms%s\n",gesture.x,gesture.y,age*1000,
@@ -164,11 +175,11 @@ static int motion(const uint8_t *p,int n,double now,bool active,unsigned epoch){
     int ax=abs(gesture.x),ay=abs(gesture.y);
     if(ax>gesture.peak)gesture.peak=ax;
     if(ay>gesture.peak)gesture.peak=ay;
-    if(gesture.dragging || (gesture.orientation && ax>slop() && ax*2>ay*3)){
+    if(gesture.dragging || (gesture.orientation && ax>gesture.dead && ax*2>ay*3)){
         track(now);
         return 0;
     }
-    if(ax>=threshold && ax*2>ay*3){
+    if(!gesture.orientation && ax>=threshold && ax*2>ay*3){
         gesture.fired=true;swipes++;
         puts(gesture.x>0?"RIGHT":"LEFT");
         return mapped(gesture.x>0?EAST:WEST);
@@ -249,13 +260,49 @@ static void frame(int phase,double position,double velocity,unsigned epoch){
     pthread_mutex_unlock(&lock);
 }
 
-typedef struct {bool live,fallback;unsigned epoch;double position;} Output;
+typedef struct {
+    bool live,fallback,ending;
+    unsigned epoch;
+    Glide glide;
+    double speed,deadline;
+} Output;
+
 static void cancel_output(Output *out){
-    if(out->live)mx_dock_post(MX_CANCEL,out->position,0);
+    if(out->live)mx_dock_post(MX_CANCEL,out->glide.shown,0);
     *out=(Output){0};
 }
+static bool finish_output(Output *out){
+    bool ok=mx_dock_post(MX_END,out->glide.shown,out->speed);
+    if(!ok)cancel_output(out);
+    else *out=(Output){0};
+    return ok;
+}
+static bool render(Output *out,double now){
+    if(!out->live || !permitted(out->epoch)){
+        cancel_output(out);
+        return false;
+    }
+    Glide *g=&out->glide;
+    double previous=g->shown;
+    double x=glide_tick(g,now);
+    if(previous!=x && !mx_dock_post(MX_CHANGE,x,0)){
+        g->shown=previous;
+        cancel_output(out);
+        return false;
+    }
+    // Hand a fast flick to the Dock once it is clearly across the midpoint.
+    // Finish at the displayed position, never jump to the final raw sample.
+    bool fling=x*out->speed>0 && fabs(x)>=0.5 && fabs(out->speed)>1.0;
+    if(out->ending && (fling || !g->next || fabs(g->target-x)<0.01 || now>=out->deadline)){
+        if(x*g->target<=0){cancel_output(out);return false;}
+        return finish_output(out);
+    }
+    return true;
+}
+
 static bool deliver(Output *out,struct action a){
-    if(!permitted(a.epoch) || seconds()-a.when>0.45){
+    double now=seconds();
+    if(!permitted(a.epoch) || now-a.when>0.45){
         cancel_output(out);
         return false;
     }
@@ -263,10 +310,12 @@ static bool deliver(Output *out,struct action a){
     if(a.phase==MX_BEGIN){
         cancel_output(out);
         out->epoch=a.epoch;
-        out->position=a.position;
-        out->live=mx_dock_post(MX_BEGIN,a.position,0);
+        double first=clamp_value(a.position,0.002);
+        out->glide.shown=out->glide.stage=first;
+        out->live=mx_dock_post(MX_BEGIN,first,0);
         out->fallback=!out->live;
-        if(out->fallback)puts("Dock unavailable, using shortcuts on release");
+        if(out->live)glide_target(&out->glide,a.position,seconds());
+        else puts("Dock unavailable, using shortcuts on release");
         return true;
     }
     if(out->epoch!=a.epoch)return false;
@@ -276,13 +325,34 @@ static bool deliver(Output *out,struct action a){
         return a.phase==MX_CANCEL || send_key(a.position>0 ? RIGHT : LEFT,a.epoch);
     }
     if(!out->live)return false;
-    if(!mx_dock_post(a.phase,a.position,a.velocity)){
+    if(a.phase==MX_CANCEL){
         cancel_output(out);
-        return false;
+        return true;
     }
-    out->position=a.position;
-    if(a.phase!=MX_CHANGE)*out=(Output){0};
+    glide_target(&out->glide,a.position,now);
+    if(a.phase==MX_END){
+        out->speed=a.velocity;
+        out->ending=true;
+        out->deadline=now+0.067;
+        if(!out->glide.next)return finish_output(out);
+    }
     return true;
+}
+
+// Called with the queue lock held. A new sample, pause or shutdown wakes
+// this wait. No timer runs while the mouse and desktop are stationary.
+static void wait_frame(double delay){
+    if(delay<=0)return;
+    struct timespec timeout={0,(long)(delay*1e9)};
+#ifdef __APPLE__
+    pthread_cond_timedwait_relative_np(&wake,&lock,&timeout);
+#else
+    struct timespec stamp;
+    clock_gettime(CLOCK_REALTIME,&stamp);
+    stamp.tv_nsec+=timeout.tv_nsec;
+    if(stamp.tv_nsec>=1000000000L){stamp.tv_sec++;stamp.tv_nsec-=1000000000L;}
+    pthread_cond_timedwait(&wake,&lock,&stamp);
+#endif
 }
 static void handle_motion(const uint8_t *p,int n,double now,bool active){
     static unsigned seen;
@@ -316,6 +386,20 @@ static void *worker(void *unused){
             continue;
         }
         if(closing)break;
+        if(out.live && out.glide.next){
+            double now=seconds();
+            if(now>=out.glide.next){
+                pthread_mutex_unlock(&lock);
+                bool ok=render(&out,now);
+                pthread_mutex_lock(&lock);
+                if(!ok)failed++;
+                continue;
+            }
+            if(head==tail || out.ending){
+                wait_frame(out.glide.next-now);
+                continue;
+            }
+        }
         if(head==tail){pthread_cond_wait(&wake,&lock);continue;}
         struct action a=jobs[head++%8];
         if(!a.phase && (!permitted(a.epoch) || seconds()-a.when>0.45)){skipped++;continue;}
@@ -557,9 +641,14 @@ cleanup:
     pthread_mutex_lock(&lock);invalidate_locked();pthread_mutex_unlock(&lock);
     mx.state=WAIT;
     if(mouse){
-        if(old>=0 && !removed && !request(feature,3,0,DPI,old|0x22) && !removed &&
-           !request(feature,3,0,DPI,old|0x22))
-            fprintf(stderr,"MXSwipe: restore failed; power-cycle mouse.\n");
+        if(old>=0 && !removed){
+            if(!request(feature,3,0,DPI,old|0x22) && !removed){
+                if(request(feature,3,0,DPI,old|0x22))
+                    fprintf(stderr,"MXSwipe: button restored on retry.\n");
+                else if(!removed)
+                    fprintf(stderr,"MXSwipe: restore failed; power-cycle mouse.\n");
+            }
+        }
         IOHIDDeviceUnscheduleFromRunLoop(mouse,CFRunLoopGetCurrent(),kCFRunLoopDefaultMode);
         IOHIDDeviceClose(mouse,0);
         mouse=NULL;
@@ -607,8 +696,10 @@ int main(int argc,char **argv){
             char *end;
             long value=strtol(argv[2],&end,10);
             if(*end || value<10 || value>2000)return 1;
-            threshold=(int)value;
+            if(smooth)mx.smoothDistance=(int)value;
+            else threshold=(int)value;
         }
+        if(mx.smooth)printf("Smooth travel %d · paced output up to 120 Hz\n",(int)mx.smoothDistance);
         mx.sensitivity=threshold;
         if(active){
             pthread_t th;
@@ -625,6 +716,6 @@ int main(int argc,char **argv){
         }
         return stop?0:2;
     }
-    puts("mxswipe [run|smooth|watch] [threshold]");return 1;
+    puts("mxswipe run|watch [threshold] or mxswipe smooth [travel]");return 1;
 }
 #endif

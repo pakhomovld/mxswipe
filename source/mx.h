@@ -2,11 +2,12 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 enum { OFF=0, LEFT=-1, RIGHT=1, MISSION=2, EXPOSE=3 };
+enum { DEFAULT_DISTANCE=350 };
 enum { TAP, WEST, EAST, NORTH, SOUTH, SLOTS };
 enum { WAIT, ACCESS, CONNECTED, RETRY, INPUT };
 enum { NO_BATTERY=-1, CRITICAL=-2, LOW=-3, GOOD=-4, FULL=-5 };
 typedef struct {
-    atomic_int sensitivity, map[SLOTS], state, battery, dpi, setDpi, dpiError;
+    atomic_int sensitivity, smoothDistance, map[SLOTS], state, battery, dpi, setDpi, dpiError;
     atomic_bool smooth, refresh, reconnect, quit, paused, finished;
 } Config;
 extern Config mx;
