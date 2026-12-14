@@ -12,6 +12,11 @@ jobs:
       - run: codesign --verify --strict build/MXSwipe.app
       - name: Build and verify universal disk image
         run: |
+          bin=build/MXSwipe.app/Contents/MacOS/mxswipe
+          if bash tools/check-arch.sh "$bin"; then
+            echo "Expected native-only build to fail the universal check"
+            exit 1
+          fi
           make dmg
           python3 tools/cask.py build/MXSwipe-local.dmg > build/mxswipe.rb
           ruby -c build/mxswipe.rb

@@ -24,7 +24,7 @@ make -B all BUILD="$tmp/out" ARCHS="-arch arm64 -arch x86_64"
 mkdir "$tmp/volume"
 app="$tmp/volume/MXSwipe.app"
 mv "$tmp/out/MXSwipe.app" "$app"
-lipo "$app/Contents/MacOS/mxswipe" -verify_arch arm64 x86_64
+bash tools/check-arch.sh "$app/Contents/MacOS/mxswipe"
 ln -s /Applications "$tmp/volume/Applications"
 notarize(){
     xcrun notarytool submit "$1" --keychain-profile "$profile" --wait --output-format plist > "$tmp/result.plist" || {
