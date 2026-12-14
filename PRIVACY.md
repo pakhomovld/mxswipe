@@ -6,16 +6,16 @@ MXSwipe processes gestures on your Mac. It has no account system, advertising SD
 
 | Permission | How MXSwipe uses it |
 | --- | --- |
-| Accessibility | Send Control with an arrow key for Spaces, Mission Control or App Exposé. The optional Smooth Spaces preview sends horizontal gesture events to the Dock. |
+| Accessibility | Send Control with an arrow key for Spaces, Mission Control or App Exposé. The optional Smooth mode sends horizontal gesture events to the Dock. |
 | Input Monitoring | Read button and motion reports from the Bluetooth MX Vertical through IOKit. |
 
 These macOS permissions are broad. The app filters for a Logitech Bluetooth MX Vertical and handles its HID++ reports. It does not record typed text, inspect window contents, capture screenshots or upload mouse movements.
 
-Pausing suppresses new shortcuts while the mouse stays connected. Quit the app to release the button. You can remove both permissions in System Settings.
+Pausing suppresses new gestures while the mouse stays connected. Quit the app to release the button. You can remove both permissions in System Settings.
 
 ## Local storage
 
-- macOS user defaults hold gesture assignments, sensitivity, battery display preferences and update settings. Update checks can also store the last check time and last version shown.
+- macOS user defaults hold gesture assignments, swipe mode, travel distance, sensitivity, battery display preferences and update settings. Update checks can also store the last check time and last version shown.
 - Sensor settings are read from the mouse. Choosing a DPI value sends a command to the device.
 - The menu app writes status and error messages to standard error. The optional troubleshooting command saves those messages in `~/Library/Logs/MXSwipe-startup.log`. Legacy installations use `~/Library/Application Support/MXSwipe/service.log`.
 - Developer commands such as `run` and `watch` can print gesture directions, mouse deltas and timing. Review logs before sharing. You can delete saved diagnostic logs after quitting the app.

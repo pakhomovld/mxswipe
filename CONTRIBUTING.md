@@ -10,6 +10,7 @@ Use macOS 12 or later, Xcode Command Line Tools and Python 3. From the repositor
 | --- | --- |
 | `make test` | Run the C tests and check LaunchAgent serialization. |
 | `make all` | Build and ad-hoc sign `build/MXSwipe.app` for your Mac. |
+| `make try-menu` | [Compare Classic and Smooth](docs/smooth-spaces.md#test-a-local-build) in a local build. |
 | `make dmg` | Test and package a universal `build/MXSwipe-local.dmg` for local use. |
 
 Quit the installed app before testing a development build. Both use the same bundle ID. Changing the signature can require granting permissions again. Keep the [signed release process](docs/releasing.md) separate from local testing.
@@ -17,6 +18,7 @@ Quit the installed app before testing a development build. Both use the same bun
 ## Where to start
 
 - [Mouse engine](source/mxswipe.c) handles Bluetooth discovery, HID++ requests, gesture recognition, and the shortcut queue.
+- [Smooth Spaces](source/smoothing.h) filters mouse movement. [Dock events](source/dock.m) drive the interactive transition on supported systems.
 - [Menu](source/menu.m) manages AppKit, preferences, login items, and optional update checks.
 - [Shared state](source/mx.h) connects the menu and engine. [Gesture tests](source/tests.h) exercise input sequences without a mouse.
 - [Packaging](tools/package.sh) builds the app and DMG. [Cask generation](tools/cask.py) supplies release metadata to Homebrew and the [shell installer](install.sh).

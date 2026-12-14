@@ -27,7 +27,7 @@ case "${1:-build}" in
         read -r sha digest < "$record"
         [[ "$sha" =~ ^[a-f0-9]{40}$ && "$digest" =~ ^[a-f0-9]{64}$ ]] || exit 1
         git merge-base --is-ancestor "$sha" HEAD
-        git diff --exit-code "$sha" HEAD -- source Makefile tools/package.sh tools/check-arch.sh tools/icon.m
+        git diff --exit-code "$sha" HEAD -- source Makefile THIRD_PARTY_NOTICES.txt tools/package.sh tools/check-arch.sh tools/icon.m
         (cd build && printf '%s  MXSwipe.dmg\n' "$digest" | shasum -a 256 -c -)
         codesign --verify --strict --verbose build/MXSwipe.dmg
         xcrun stapler validate build/MXSwipe.dmg
@@ -54,7 +54,9 @@ if [ -z "$remote_tag" ]; then push_ref "$ref:$ref"; fi
 [ "$(git ls-remote --refs "$remote" "$ref" | awk '{print $1}')" = "$(git rev-parse "$ref")" ] ||
     { echo 'Remote tag mismatch.'; exit 1; }
 (cd build && shasum -a 256 -c SHA256SUMS)
-gh release create "$tag" build/MXSwipe.dmg build/SHA256SUMS --repo "$repo" --verify-tag --title "MXSwipe $tag" --generate-notes
+notes=(--generate-notes)
+if [ -s "releases/$tag.md" ]; then notes=(--notes-file "releases/$tag.md"); fi
+gh release create "$tag" build/MXSwipe.dmg build/SHA256SUMS --repo "$repo" --verify-tag --title "MXSwipe $tag" "${notes[@]}"
 # Publish the cask only once its release URL exists. Never force a branch update.
 mkdir -p Casks
 cp build/mxswipe.rb Casks/mxswipe.rb

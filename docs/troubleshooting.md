@@ -36,7 +36,15 @@ This project's bundle ID is `local.mxswipe.app`. The MX Master 4 project's ID is
 1. If the menu says **Gestures Paused**, choose **Resume Gestures**.
 2. Test **Control + Up Arrow** on the keyboard. For horizontal swipes, create a second desktop and test **Control + Left Arrow** and **Control + Right Arrow** away from the corresponding edge.
 3. If a shortcut fails on the keyboard, check **Keyboard → Keyboard Shortcuts → Mission Control**. Test on the display under the pointer.
-4. Check **Button Actions**. To use the defaults again, choose **Restore Default Gestures**. Lower **Swipe Threshold** if short movements are missed.
+4. Check **Button Actions**. To use the defaults again, choose **Restore Default Gestures**. In Classic, lower **Swipe Threshold** if short movements are missed.
+
+## Smooth mode
+
+- If **Swipe Mode** is missing, check that you opened MXSwipe 1.2.0 or later. **Smooth unavailable** means the app could not use the required Dock interfaces. Use **Classic** on that Mac.
+- If a desktop switches immediately, check **Swipe Mode** and assign opposite neighboring Spaces to the two horizontal directions under **Button Actions**.
+- If short drags snap back, try **Smooth Travel → 300**. If the desktop moves too quickly, try **400**. **Shortcut Threshold** only affects shortcut actions.
+
+See [Smooth Spaces](smooth-spaces.md) for a quick test of both modes.
 
 ## Battery or DPI unavailable
 

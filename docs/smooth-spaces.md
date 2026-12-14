@@ -1,16 +1,8 @@
-# Smooth Spaces preview
+# Smooth Spaces
 
-The preview targets the MX Vertical over Bluetooth on macOS 26 and 27. The Dock event formats are private and may change in a system update. Classic is the default and works without these interfaces.
+In MXSwipe 1.2.0 or later, click the mouse icon in the menu bar and choose **Swipe Mode → Smooth (Beta)**. You can return to **Classic** without restarting. MXSwipe saves both distance settings independently.
 
-## Compare modes
-
-Quit the installed MXSwipe from the menu bar. On the `feature/smooth-spaces` branch run the following in Terminal.
-
-```sh
-make try-menu
-```
-
-Open the mouse menu and choose **Swipe Mode**. You can switch modes without restarting. The preview runs from the build directory and shares preferences with the installed copy. It does not replace that copy. If prompted, macOS may require Accessibility and Input Monitoring for the terminal or local build.
+Smooth works with the MX Vertical over Bluetooth on macOS 26 and 27 when the required Dock interfaces are available. Those interfaces are private and may change with a system update. Classic is the default on a fresh installation.
 
 | Mode | How it works | Adjustment |
 | --- | --- | --- |
@@ -28,9 +20,11 @@ The two settings are independent. Smooth applies to left and right gestures mapp
 3. Try a brief pause while dragging. An idle drag cancels after 2.5 seconds to recover from a missing button release.
 4. Switch back to Classic. Confirm the desktop switches before you release. Check scrolling and a click in both modes.
 
-Quit the preview from its menu, then run `open /Applications/MXSwipe.app` to return to the installed version.
+## Test a local build
 
-## Terminal only
+From the repository root, quit the installed copy and run `make try-menu`. The local app shares preferences with the installed copy. macOS may request Accessibility and Input Monitoring again. Quit the local app from its menu, then run `open /Applications/MXSwipe.app` to return to the installed version.
+
+### Terminal only
 
 With the menu app closed, run one command at a time. These foreground tests use default bindings and do not save settings.
 

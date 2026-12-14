@@ -22,7 +22,7 @@ xcrun notarytool store-credentials MXSwipe
 ```
 
 2. Configure a [Git signing key](https://docs.github.com/en/authentication/managing-commit-signature-verification/telling-git-about-your-signing-key) separately from Developer ID. Both `git tag -s` and `git verify-tag` must work locally. For SSH signing, configure `gpg.ssh.allowedSignersFile` with the trusted public key and register that public key as a signing key on GitHub. Never upload the private key.
-3. Set the three-part marketing version and increase the build number in [AppInfo.plist.in](../source/AppInfo.plist.in). Commit and push changes. Review macOS build and CodeQL results before publishing.
+3. Set the three-part marketing version and increase the build number in [AppInfo.plist.in](../source/AppInfo.plist.in). Add user-facing release notes in `releases/vVERSION.md` (for example, [v1.2.0](../releases/v1.2.0.md)). The publisher uses generated notes if the file is missing or empty. Commit and push changes. Review macOS build and CodeQL results before publishing.
 
 ## Build once and test
 
@@ -30,7 +30,7 @@ xcrun notarytool store-credentials MXSwipe
 make signed-dmg
 ```
 
-The build checks the app signing identity, notarizes the app and disk image, staples both tickets and records the source commit and final image SHA-256 in `build/MXSwipe.provenance`. Keep that file with `build/MXSwipe.dmg` until publication. Test the app on a Mac before continuing. Check clicks, swipes, scroll, pause/resume during a press, sleep/wake and reconnect.
+The build checks the app signing identity, notarizes the app and disk image, staples both tickets and records the source commit and final image SHA-256 in `build/MXSwipe.provenance`. Keep that file with `build/MXSwipe.dmg` until publication. Test the app on a Mac before continuing. Check clicks, [both swipe modes](smooth-spaces.md#test-a-swipe), scrolling, pause/resume during a press, sleep/wake and reconnect.
 
 ## Publish
 

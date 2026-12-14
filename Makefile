@@ -4,7 +4,7 @@ BIN = $(APP)/Contents/MacOS/mxswipe
 FLAGS = $(ARCHS) -mmacosx-version-min=12.0 -Wall -O2 -std=gnu11
 .PHONY: all test release
 all: $(BIN)
-$(BIN): source/menu.m source/dock.m THIRD_PARTY_NOTICES.txt source/mxswipe.c source/mx.h source/AppInfo.plist.in tools/icon.m Makefile
+$(BIN): source/menu.m source/dock.m THIRD_PARTY_NOTICES.txt source/mxswipe.c source/mx.h source/smoothing.h source/AppInfo.plist.in tools/icon.m Makefile
 	mkdir -p $(APP)/Contents/MacOS
 	clang $(FLAGS) -c source/mxswipe.c -o $(BUILD)/engine.o
 	clang $(FLAGS) -fobjc-arc -c source/menu.m -o $(BUILD)/menu.o
