@@ -34,9 +34,9 @@ print(f"Checked {len(docs)} Markdown files, banner and cask metadata.")
 # The installer is executable code. Keep both the review link and command pinned.
 readme = (root / "README.md").read_text()
 pins = re.findall(r'pakhomovld/mxswipe/(?:blob/)?([0-9a-f]{40})/install\.sh', readme)
-if pins != ["5eff510fdb907cea8f395d2b7900e5e90605744c"] * 2:
+if pins != ["6310551d1d58a469731310bbee68dfde7ac77efb"] * 2:
     raise ValueError("Use the same installer commit for review and execution")
 if hashlib.sha256((root / "install.sh").read_bytes()).hexdigest() != (
-    "2a2c246655bb87e8f3625d5234738d6b6658d218d4861f0651e9d9e19b1f30f9"
+    "4250825b0d9e4fec73b161cee4b8e4ca2062830fdc5da71dcd9fd00827c7d41b"
 ):
     raise ValueError("Installer changed. Review the pinned copy before updating README.")

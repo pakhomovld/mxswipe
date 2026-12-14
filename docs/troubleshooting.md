@@ -2,6 +2,20 @@
 
 Start with the first line of the mouse menu. These steps apply to the app installed in `/Applications` by Homebrew or from the DMG. For the old LaunchAgent, see [Migration](migration.md).
 
+## Another app named MXSwipe
+
+Two macOS apps use the same filename. This one supports the **MX Vertical over Bluetooth**. The [MX Master 4 app](https://github.com/mstallone/mxswipe) uses the Sense Panel and a Logi Bolt receiver.
+
+- If you installed this project with Homebrew, use `brew upgrade --cask mxswipe`. If you used `control.sh`, follow [Migration](migration.md).
+- If the existing app is for the MX Master 4, quit it and move it out of Applications before installing this one. Keep it until you know which copy you want.
+- Unsure which copy is in Applications? Run this read-only command in Terminal.
+
+```sh
+plutil -extract CFBundleIdentifier raw /Applications/MXSwipe.app/Contents/Info.plist
+```
+
+This project's bundle ID is `local.mxswipe.app`. The MX Master 4 project's ID is `com.mattstallone.mxmasterinput`. A bundle ID identifies the project. To verify the developer signature, see [Security](../SECURITY.md).
+
 ## Permissions
 
 **Allow Accessibility Access**, **Check Input Monitoring**, or **Check access** can appear after changing from a local build to the signed release. A switch may still be on for a previous copy.

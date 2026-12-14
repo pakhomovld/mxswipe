@@ -1,38 +1,36 @@
 <h1 align="center"><img src="docs/mxswipe.svg" width="100%" alt="MXSwipe — Gestures for MX Vertical"></h1>
 
 <p align="center">
-  <strong><a href="https://github.com/pakhomovld/mxswipe/releases/latest/download/MXSwipe.dmg">Download for Mac</a></strong> ·
+  <strong><a href="https://github.com/pakhomovld/mxswipe/releases/latest/download/MXSwipe.dmg">Download for Mac (.dmg)</a></strong> ·
+  <a href="#one-line-install">Terminal</a> ·
   <a href="#homebrew">Homebrew</a> ·
   <a href="https://github.com/pakhomovld/mxswipe/releases">Releases</a> ·
   <a href="docs/troubleshooting.md">Troubleshooting</a>
 </p>
 
-**MXSwipe** turns the top button on your Logitech MX Vertical into a shortcut for Mission Control and switching desktops. It runs in the macOS menu bar and leaves scrolling to macOS. No Logi Options+ required.
+**Click the top button on your Logitech MX Vertical to open Mission Control.** Hold it and move the mouse left or right to switch desktops (Spaces).
 
-**Compatibility** · macOS 12 or later · Apple silicon and Intel · One MX Vertical over Bluetooth
+MXSwipe runs in the macOS menu bar. It works over Bluetooth without Logi Options+ and leaves scrolling to macOS.
+
+**Compatibility** · macOS 12 or later · Apple silicon or Intel · One MX Vertical over Bluetooth
 
 ## Install
 
-Choose one method. If you installed an earlier version with `control.sh`, [migrate the old installation](docs/migration.md) first.
+[**Download the latest MXSwipe for Mac**](https://github.com/pakhomovld/mxswipe/releases/latest/download/MXSwipe.dmg). Open the DMG, drag **MXSwipe** into **Applications**, then open it from there. The app is signed with Developer ID and notarized by Apple.
+
+If you already have an app called MXSwipe, [check which one it is](docs/troubleshooting.md#another-app-named-mxswipe) before replacing it.
 
 ### One-line install
 
+Paste this into Terminal to install and open MXSwipe. No Homebrew or `sudo` required.
+
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/pakhomovld/mxswipe/5eff510fdb907cea8f395d2b7900e5e90605744c/install.sh | bash
+curl -qfsSL https://raw.githubusercontent.com/pakhomovld/mxswipe/6310551d1d58a469731310bbee68dfde7ac77efb/install.sh | bash
 ```
 
-[Review the pinned installer](https://github.com/pakhomovld/mxswipe/blob/5eff510fdb907cea8f395d2b7900e5e90605744c/install.sh) before running it. It checks the DMG checksum, signing identity and Gatekeeper assessment, installs into `/Applications`, then opens MXSwipe. It requires write access to that folder and leaves existing installations untouched. No Homebrew or `sudo` required.
-
-### Download the app
-
-1. Open [MXSwipe.dmg](https://github.com/pakhomovld/mxswipe/releases/latest/download/MXSwipe.dmg) and drag **MXSwipe** into **Applications**.
-2. Eject the disk image and open **MXSwipe** from **Applications**.
-
-The universal app and disk image are signed with Developer ID and notarized by Apple.
+The [installer](https://github.com/pakhomovld/mxswipe/blob/6310551d1d58a469731310bbee68dfde7ac77efb/install.sh) automatically checks the download and developer signature. Existing apps stay in place.
 
 ### Homebrew
-
-This repository doubles as a Homebrew tap. Review the [cask](Casks/mxswipe.rb) before [trusting it](https://docs.brew.sh/Tap-Trust). The trust command grants access to MXSwipe alone.
 
 ```sh
 brew tap pakhomovld/mxswipe https://github.com/pakhomovld/mxswipe.git
@@ -59,7 +57,7 @@ Already granted access but still seeing **Check access**? [Replace the old permi
 | Hold and move right | Go to the previous Space | ⌃ ← |
 | Hold and move up or down | Off by default | — |
 
-The desktops move with your hand. To reverse that direction, choose **Button Actions → Swap Left and Right**.
+Each press switches at most one Space. To reverse the swipe direction, choose **Button Actions → Swap Left and Right**.
 
 ## Customize
 
