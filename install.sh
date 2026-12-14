@@ -65,7 +65,7 @@ main() {
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$hash" =~ ^[a-f0-9]{64}$ ]] ||
         fail 'Invalid release metadata.'
 
-    echo "Downloading MXSwipe $version…"
+    echo "Downloading MXSwipe ${version}..."
     download "https://github.com/pakhomovld/mxswipe/releases/download/v$version/MXSwipe.dmg" "$tmp/MXSwipe.dmg"
     (cd "$tmp" && printf '%s  MXSwipe.dmg\n' "$hash" | shasum -a 256 -c -)
     codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "XHYN5H3NUH"' "$tmp/MXSwipe.dmg"

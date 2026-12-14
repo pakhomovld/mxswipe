@@ -36,8 +36,13 @@ jobs:
           bash -n control.sh
       - name: Analyze engine and AppKit sources
         run: |
-          clang --analyze -Xanalyzer -analyzer-output=text source/mxswipe.c
-          clang --analyze -fobjc-arc -Xanalyzer -analyzer-output=text source/menu.m
+          set -o pipefail
+          clang --analyze -Xanalyzer -analyzer-output=text source/mxswipe.c 2>&1 | tee build/engine-analysis.log
+          clang --analyze -fobjc-arc -Xanalyzer -analyzer-output=text source/menu.m 2>&1 | tee build/menu-analysis.log
+          if grep -F 'warning:' build/*-analysis.log; then exit 1; fi
       - name: Verify the public release without installing it
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: bash install.sh --verify-only
+        run: |
+          set -o pipefail
+          bash install.sh --verify-only | tee build/verify.log
+          grep -Eq '^Verified MXSwipe [0-9]+\.[0-9]+\.[0-9]+\.$' build/verify.log

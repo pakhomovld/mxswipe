@@ -37,6 +37,6 @@ pins = re.findall(r'pakhomovld/mxswipe/(?:blob/)?([0-9a-f]{40})/install\.sh', re
 if pins != ["5509f4c7f2584ea75a84e8fd68752bfb16990f1e"] * 2:
     raise ValueError("Use the same installer commit for review and execution")
 if hashlib.sha256((root / "install.sh").read_bytes()).hexdigest() != (
-    "d7b301a58ca9ba2c3c4b99490250a89a7f9739b9c3ee752914cc0f60665915ab"
+    "2a2c246655bb87e8f3625d5234738d6b6658d218d4861f0651e9d9e19b1f30f9"
 ):
     raise ValueError("Installer changed. Review the pinned copy before updating README.")

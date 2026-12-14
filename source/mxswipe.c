@@ -464,16 +464,24 @@ int main(int argc,char **argv){
     }
     if(!strcmp(argv[1],"run") || !strcmp(argv[1],"watch")){
         active=!strcmp(argv[1],"run");
-        if(argc>2)threshold=atoi(argv[2]);
-        if(threshold<10 || threshold>2000)return 1;
+        if(argc>3)return 1;
+        if(argc==3){
+            char *end;
+            long value=strtol(argv[2],&end,10);
+            if(*end || value<10 || value>2000)return 1;
+            threshold=(int)value;
+        }
         mx.sensitivity=threshold;
-        pthread_t th;
         if(active){
+            pthread_t th;
             if(!CGPreflightPostEventAccess() && !CGRequestPostEventAccess())return 1;
             if(pthread_create(&th,NULL,worker,NULL))return 1;
+            session(false);
+            close_worker();
+            pthread_join(th,NULL);
+        }else{
+            session(false);
         }
-        session(false);
-        if(active){close_worker();pthread_join(th,NULL);}
         return stop?0:2;
     }
     puts("mxswipe [run|watch] [threshold]");return 1;
