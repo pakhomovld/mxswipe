@@ -131,7 +131,7 @@ install|upgrade)
         rmdir "$stage"
         sleep 6
         status
-        echo "MXSwipe 1.0 installed. Check the mouse icon and permissions."
+        echo "MXSwipe 1.1.0 installed. Check the mouse icon and permissions."
     else
         if [ -d "$bak" ]; then restore; fi
         fail 'Installation failed.'
@@ -163,6 +163,28 @@ input)
 start|restart) unload; start; sleep 2; status ;;
 stop) unload; launchctl disable "$svc" ;;
 status) status ;;
+retire)
+    [ -d "$app" ] && [ ! -L "$app" ] && [ -f "$agent" ] && [ ! -L "$agent" ] || fail 'Missing legacy installation.'
+    [ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = local.mxswipe.app ] || fail 'Different bundle ID.'
+    [ "$(plutil -extract Label raw "$agent")" = "$name" ] || fail 'Different LaunchAgent.'
+    [ "$(plutil -extract ProgramArguments.0 raw "$agent")" = "$app/Contents/MacOS/mxswipe" ] || fail 'Unexpected executable.'
+    unload
+    migrate_backups
+    saved=$(mktemp -d "$state/retired.XXXXXXXX")
+    save_bundle "$app" "$saved"
+    mv "$agent" "$saved/agent.plist" || { recover_bundle "$saved"; exit 1; }
+    echo "Preserved installation in $saved"
+    echo "Restore with bash control.sh resume ${saved##*/}"
+    ;;
+resume)
+    [[ "${2:-}" =~ ^retired\.[A-Za-z0-9]+$ ]] || fail 'Specify the retired folder name.'
+    saved="$state/$2"
+    [ ! -L "$saved" ] && [ -f "$saved/agent.plist" ] && [ ! -e "$agent" ] && [ ! -e /Applications/MXSwipe.app ] || fail 'Remove the standalone installation first or check the backup.'
+    idle
+    recover_bundle "$saved"
+    mv "$saved/agent.plist" "$agent" || { save_bundle "$app" "$saved"; exit 1; }
+    start
+    ;;
 rollback) restore ;;
 uninstall)
     [ ! -e "$bak" ] || fail 'Use rollback to restore your previous version.'
@@ -172,5 +194,5 @@ uninstall)
     if [ -f "$agent" ]; then mv "$agent" "$saved/"; fi
     echo "Moved installed files to $saved"
     ;;
-*) fail 'Use doctor, repair, permissions, input, install, upgrade, start, restart, stop, rollback, uninstall or status.';;
+*) fail 'Use retire, resume, doctor, repair, permissions, input, install, upgrade, start, restart, stop, rollback, uninstall or status.';;
 esac

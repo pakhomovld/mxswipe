@@ -1,11 +1,30 @@
-# MXSwipe 1.0
+# MXSwipe 1.1.0
 
 [![macOS build](https://github.com/pakhomovld/mxswipe/actions/workflows/macos.yml/badge.svg)](https://github.com/pakhomovld/mxswipe/actions/workflows/macos.yml)
 
 A macOS menu bar utility for one Logitech MX Vertical connected over Bluetooth.
 The top button opens Mission Control on a short click. Hold it and move left to go to the next Space, or right to return. Scroll events stay with macOS.
 
-## Install or upgrade from 0.4
+## Standalone installation
+
+The first public DMG and Homebrew cask are pending Developer ID signing and Apple notarization. Until then, build locally with `make dmg` using Xcode Command Line Tools and Python 3. This creates an ad-hoc signed universal `build/MXSwipe-local.dmg` for your own Mac. It leaves installed apps untouched.
+
+After publication, download MXSwipe.dmg from [Releases](https://github.com/pakhomovld/mxswipe/releases), drag MXSwipe into Applications, eject the image, then open the installed app. Alternatively use the same repository as a Homebrew tap after the first cask lands.
+
+    brew tap pakhomovld/mxswipe https://github.com/pakhomovld/mxswipe.git
+    brew install --cask pakhomovld/mxswipe/mxswipe
+
+### Moving from control.sh
+
+First prepare the DMG or verify the cask is available. Release the mouse button. From the updated repo run `bash control.sh retire` before installing the standalone copy. This stops the user agent and preserves the old app and plist together without replacing older backups. Save the printed resume command. If you need to go back, disable Launch at Login, quit and remove the standalone app, then run that command. Avoid launching a copy from build/ or the mounted image.
+
+### First launch
+
+Use macOS Permissions → Setup Assistant to review Accessibility and Input Monitoring. Select the copy in /Applications when granting access. Use Launch at Login on macOS 13+ or add the app manually to Login Items on macOS 12. The legacy service keeps its existing LaunchAgent instead. Turn off Launch at Login before uninstalling.
+
+MXSwipe → Check for Updates opens a prompt when a newer version exists. Check GitHub Daily is optional and off by default. Only the release metadata is queried. No mouse events or preferences are sent. Updates are installed manually from Releases or with `brew upgrade --cask mxswipe`.
+
+## Legacy source installation and upgrade from 0.4
 
 Designed for macOS 12+ with Xcode Command Line Tools and Python 3. The app is compiled and signed locally. No sudo or external runtime packages are required. Quit Logi Options+ and stop any foreground MXSwipe test process. The installer handles the previous MXSwipe LaunchAgent.
 
@@ -13,7 +32,7 @@ Designed for macOS 12+ with Xcode Command Line Tools and Python 3. The app is co
     cd mxswipe
     bash control.sh install
 
-Allow MXSwipe.app in System Settings → Privacy & Security → Accessibility and Input Monitoring. If macOS remembers an old entry after changing the local signature, remove the old MXSwipe entry and add the new app from ~/Applications. This app reads Logitech mouse reports and posts Control + arrow shortcuts. It does not record keyboard input. No networking or telemetry is used by the app.
+Allow MXSwipe.app in System Settings → Privacy & Security → Accessibility and Input Monitoring. If macOS remembers an old entry after changing the local signature, remove the old MXSwipe entry and add the new app from ~/Applications. This app reads Logitech mouse reports and posts Control + arrow shortcuts. It does not record keyboard input. The app uses the network only for requested update checks.
 
     bash control.sh restart
     bash control.sh status
@@ -54,7 +73,21 @@ If a running process comes from an upgrade or previous directory, quit that copy
     make all
     make release
 
-Tests exercise gesture recognition, key ordering, configuration serialization and selected sensor values. A macOS build validates linkage and the local signature. Use a real MX Vertical to verify scrolling, tap, diagonal motion, reconnect, battery, DPI and sleep/wake. The local app is not notarized. Distribute source to other users so they can review it and build on their Mac.
+Tests exercise gesture recognition, key ordering, configuration serialization and selected sensor values. A macOS build validates linkage and the local signature. Use a real MX Vertical to verify scrolling, tap, diagonal motion, reconnect, battery, DPI and sleep/wake. The local app is not notarized. Use the signed release process below for public downloads.
 
 
 Protocol references: [adjustable DPI](https://openlogi.org/hidpp/features/x2201-adjustable-dpi), [Linux HID++ driver](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-logitech-hidpp.c), [macOS shortcut discussion](https://github.com/AprilNEA/OpenLogi/issues/1653).
+
+## Maintainer release
+
+Use a clean main checkout on macOS with Xcode, Python 3, Ruby and authenticated GitHub CLI with write access. Set the marketing version and increase the build number in source/AppInfo.plist.in before each release. A Developer ID Application identity with its private key must be available in your login keychain. Select it with SIGN_ID (SHA-1) if more than one is present. Keep credentials on the Mac.
+
+    security find-identity -v -p codesigning
+    xcrun notarytool store-credentials MXSwipe
+    make signed-dmg
+
+Use your Apple Account, team ID and an app-specific password at the interactive prompts. Review and test build/MXSwipe.dmg locally. The signed build submits the app and disk image separately to Apple and validates both tickets. No credentials are needed by CI.
+
+    make publish
+
+This rebuilds, signs and notarizes from source, publishes the DMG and checksum file as a GitHub Release, then commits and pushes the matching Casks/mxswipe.rb to main. If the final push fails, reconcile main and push the cask commit separately. If the release already exists, check the published checksum against the cask before retrying any Git operation. Never replace an existing release asset with a different build.

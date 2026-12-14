@@ -1,5 +1,6 @@
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <ServiceManagement/ServiceManagement.h>
 #include <pthread.h>
 #include "mx.h"
 
@@ -20,9 +21,83 @@ static NSString *chargeText(int n){
 @interface MXMenu : NSObject <NSApplicationDelegate, NSMenuDelegate>
 @property(strong) NSStatusItem *item;
 @property(strong) NSTimer *timer;
-@property BOOL waiting;
+@property BOOL waiting, checking;
 @end
 @implementation MXMenu
+- (void)notice:(NSString *)title body:(NSString *)body {
+    NSAlert *a=[NSAlert new];a.messageText=title;a.informativeText=body;
+    [NSApp activateIgnoringOtherApps:YES];[a runModal];
+}
+- (void)setup:(id)sender {
+    BOOL access=CGPreflightPostEventAccess(), input=CGPreflightListenEventAccess();
+    NSAlert *a=[NSAlert new];
+    a.messageText=@"Set up MXSwipe";
+    a.informativeText=[NSString stringWithFormat:
+        @"Accessibility · %@\nSend shortcuts for Spaces and Mission Control.\n\nInput Monitoring · %@\nRead MX Vertical button and motion reports.\n\nEnable MXSwipe in System Settings. If asked to restart, quit and reopen this copy. You can return here from the mouse menu.\n\n%@",
+        access?@"Allowed":@"Check access",input?@"Allowed":@"Check access",NSBundle.mainBundle.bundlePath];
+    [a addButtonWithTitle:@"Accessibility"];
+    [a addButtonWithTitle:@"Input Monitoring"];
+    [a addButtonWithTitle:@"Done"];
+    [NSApp activateIgnoringOtherApps:YES];
+    NSInteger choice=[a runModal]-NSAlertFirstButtonReturn;
+    if(choice==0 || choice==1){
+        NSMenuItem *i=[NSMenuItem new];i.tag=choice;[self permission:i];
+    }
+}
+- (void)login:(id)sender {
+    if(@available(macOS 13.0,*)){
+        SMAppService *service=SMAppService.mainAppService;
+        if(service.status==SMAppServiceStatusRequiresApproval){
+            [SMAppService openSystemSettingsLoginItems];return;
+        }
+        NSError *e=nil;
+        BOOL ok=service.status==SMAppServiceStatusEnabled?[service unregisterAndReturnError:&e]:[service registerAndReturnError:&e];
+        if(!ok)[self notice:@"Could not change login settings" body:e.localizedDescription?:@"Check Login Items in System Settings."];
+        else if(service.status==SMAppServiceStatusRequiresApproval)[SMAppService openSystemSettingsLoginItems];
+    }
+}
+- (void)autoUpdates:(NSMenuItem *)i {
+    [NSUserDefaults.standardUserDefaults setBool:!i.state forKey:@"autoUpdates"];
+    if(!i.state)[self checkUpdates:i];
+}
+- (void)checkUpdates:(id)sender {
+    BOOL manual=sender!=nil;
+    NSUserDefaults *d=NSUserDefaults.standardUserDefaults;
+    NSTimeInterval now=NSDate.date.timeIntervalSince1970;
+    if(self.checking || (!manual && (![d boolForKey:@"autoUpdates"] || now-[d doubleForKey:@"lastCheck"]<86400)))return;
+    self.checking=YES;
+    NSURL *url=[NSURL URLWithString:@"https://api.github.com/repos/pakhomovld/mxswipe/releases/latest"];
+    NSMutableURLRequest *req=[NSMutableURLRequest requestWithURL:url];
+    req.timeoutInterval=15;
+    [req setValue:@"MXSwipe" forHTTPHeaderField:@"User-Agent"];
+    NSURLSession *session=[NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration];
+    [[session dataTaskWithRequest:req completionHandler:^(NSData *data,NSURLResponse *response,NSError *error){
+        NSInteger code=[(NSHTTPURLResponse *)response statusCode];
+        id json=data && code==200?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
+        NSString *tag=[json isKindOfClass:NSDictionary.class]?json[@"tag_name"]:nil;
+        BOOL valid=[tag isKindOfClass:NSString.class] && [tag rangeOfString:@"^v[0-9]+([.][0-9]+){1,2}$" options:NSRegularExpressionSearch].location==0;
+        dispatch_async(dispatch_get_main_queue(),^{
+            self.checking=NO;
+            [d setDouble:now forKey:@"lastCheck"];
+            if(!valid){
+                if(manual)[self notice:@"MXSwipe Updates" body:code==404?@"No public release yet.":error.localizedDescription?:@"Could not read the latest GitHub release."];
+                return;
+            }
+            NSString *current=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+            if([[tag substringFromIndex:1] compare:current options:NSNumericSearch]!=NSOrderedDescending){
+                if(manual)[self notice:@"MXSwipe is up to date" body:current];return;
+            }
+            if(!manual && [tag isEqualToString:[d stringForKey:@"lastNotice"]])return;
+            [d setObject:tag forKey:@"lastNotice"];
+            NSAlert *a=[NSAlert new];a.messageText=[@"MXSwipe " stringByAppendingString:tag];
+            a.informativeText=@"A new version is available on GitHub. If installed through Homebrew, use brew upgrade --cask mxswipe.";
+            [a addButtonWithTitle:@"View Release"];[a addButtonWithTitle:@"Later"];
+            if([a runModal]==NSAlertFirstButtonReturn)
+                [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/pakhomovld/mxswipe/releases/latest"]];
+        });
+    }] resume];
+    [session finishTasksAndInvalidate];
+}
 - (void)loadSettings {
     NSUserDefaults *d=NSUserDefaults.standardUserDefaults;
     NSInteger t=[d integerForKey:@"threshold"];
@@ -34,6 +109,12 @@ static NSString *chargeText(int n){
     }
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
+    for(NSRunningApplication *other in [NSRunningApplication runningApplicationsWithBundleIdentifier:NSBundle.mainBundle.bundleIdentifier]){
+        if(other.processIdentifier!=NSProcessInfo.processInfo.processIdentifier && !other.terminated){
+            [self notice:@"MXSwipe is already running" body:other.bundleURL.path?:@"Quit the other copy first."];
+            mx.finished=true;[NSApp terminate:nil];return;
+        }
+    }
     [self loadSettings];
     self.item=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     NSImage *image=[NSImage imageWithSystemSymbolName:@"computermouse" accessibilityDescription:@"MXSwipe"];
@@ -49,8 +130,10 @@ static NSString *chargeText(int n){
     if(pthread_create(&th,NULL,engine,NULL)){mx.finished=true;[NSApp terminate:nil];return;}
     pthread_detach(th);
     self.timer=[NSTimer scheduledTimerWithTimeInterval:0.75 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
-    if(!CGPreflightPostEventAccess())CGRequestPostEventAccess();
-    if(!CGPreflightListenEventAccess())CGRequestListenEventAccess();
+    [self checkUpdates:nil];
+    [NSTimer scheduledTimerWithTimeInterval:3600 repeats:YES block:^(NSTimer *timer){[self checkUpdates:nil];}];
+    if(!CGPreflightPostEventAccess() || !CGPreflightListenEventAccess())
+        dispatch_async(dispatch_get_main_queue(),^{[self setup:nil];});
 }
 - (void)tick:(NSTimer *)timer {
     if(mx.finished){
@@ -120,13 +203,25 @@ static NSString *chargeText(int n){
     [m addItem:NSMenuItem.separatorItem];
     [self add:m title:mx.paused?@"Resume Gestures":@"Pause Gestures" action:@selector(pauseGestures:) tag:0];
     [self add:m title:@"Reconnect" action:@selector(retry:) tag:0];
+    if([NSProcessInfo.processInfo.arguments containsObject:@"service"]){
+        [self add:m title:@"Login managed by LaunchAgent" action:NULL tag:0];
+    }else if(@available(macOS 13.0,*)){
+        SMAppServiceStatus status=SMAppService.mainAppService.status;
+        [self add:m title:status==SMAppServiceStatusRequiresApproval?@"Approve Login Item…":@"Launch at Login" action:@selector(login:) tag:0].state=status==SMAppServiceStatusEnabled;
+    }
     NSMenu *privacy=[self sub:m title:@"macOS Permissions"];
+    [self add:privacy title:@"Setup Assistant…" action:@selector(setup:) tag:0];
     [self add:privacy title:@"Accessibility" action:@selector(permission:) tag:0];
     [self add:privacy title:@"Input Monitoring" action:@selector(permission:) tag:1];
     [m addItem:NSMenuItem.separatorItem];
+    NSMenu *updates=[self sub:m title:[@"MXSwipe " stringByAppendingString:[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]]];
+    [self add:updates title:@"Check for Updates…" action:@selector(checkUpdates:) tag:0];
+    [self add:updates title:@"Check GitHub Daily" action:@selector(autoUpdates:) tag:0].state=[NSUserDefaults.standardUserDefaults boolForKey:@"autoUpdates"];
     [self add:m title:@"Quit MXSwipe" action:@selector(quitApp:) tag:0].keyEquivalent=@"q";
 }
 - (void)permission:(NSMenuItem *)i {
+    if(i.tag && !CGPreflightListenEventAccess())CGRequestListenEventAccess();
+    if(!i.tag && !CGPreflightPostEventAccess())CGRequestPostEventAccess();
     NSString *pane=i.tag?@"ListenEvent":@"Accessibility";
     NSURL *u=[NSURL URLWithString:[@"x-apple.systempreferences:com.apple.preference.security?Privacy_" stringByAppendingString:pane]];
     [NSWorkspace.sharedWorkspace openURL:u];

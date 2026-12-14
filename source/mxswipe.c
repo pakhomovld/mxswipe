@@ -387,7 +387,7 @@ void *engine(void *unused){
         threshold=mx.sensitivity;
         if(!CGPreflightPostEventAccess()){
             mx.state=ACCESS;
-            report_state("ACCESSIBILITY_REQUIRED: allow ~/Applications/MXSwipe.app, then restart",0);
+            report_state("ACCESSIBILITY_REQUIRED: allow the installed MXSwipe.app, then restart",0);
         }
         else session(true);
         if(mx.state==WAIT)mx.state=RETRY;
