@@ -4,17 +4,17 @@
 #include "mx.h"
 
 static NSString *bindingKey(int i){return [NSString stringWithFormat:@"binding%d",i];}
-static NSArray *names(void){return @[@"Выключено",@"Следующий стол",@"Mission Control",@"Окна приложения",@"Предыдущий стол"];}
+static NSArray *names(void){return @[@"Off",@"Next Space",@"Mission Control",@"App Exposé",@"Previous Space"];}
 static int commands[]={OFF,RIGHT,MISSION,EXPOSE,LEFT};
 static int defaults[]={MISSION,RIGHT,LEFT,OFF,OFF};
 static NSString *chargeText(int n){
     if(n>0)return [NSString stringWithFormat:@"%d%%",n];
     switch(n){
-        case CRITICAL:return @"критический";
-        case LOW:return @"низкий";
-        case GOOD:return @"достаточный";
-        case FULL:return @"полный";
-        default:return @"нет данных";
+        case CRITICAL:return @"Critical";
+        case LOW:return @"Low";
+        case GOOD:return @"Good";
+        case FULL:return @"Full";
+        default:return @"Unavailable";
     }
 }
 @interface MXMenu : NSObject <NSApplicationDelegate, NSMenuDelegate>
@@ -68,10 +68,10 @@ static NSString *chargeText(int n){
 }
 - (NSString *)statusLine {
     switch((int)mx.state){
-        case CONNECTED:return mx.paused?@"Жесты приостановлены":@"MX Vertical · Bluetooth";
-        case ACCESS:return @"Нужен универсальный доступ";
-        case RETRY:return CGPreflightListenEventAccess()?@"Поиск MX Vertical…":@"Проверьте мониторинг ввода";
-        default:return @"Подключение…";
+        case CONNECTED:return mx.paused?@"Gestures Paused":@"MX Vertical · Bluetooth";
+        case ACCESS:return @"Allow Accessibility Access";
+        case RETRY:return CGPreflightListenEventAccess()?@"Looking for MX Vertical…":@"Check Input Monitoring";
+        default:return @"Connecting…";
     }
 }
 - (NSMenuItem *)add:(NSMenu *)menu title:(NSString *)title action:(SEL)action tag:(NSInteger)tag {
@@ -87,18 +87,18 @@ static NSString *chargeText(int n){
     BOOL on=mx.state==CONNECTED;
     [self add:m title:[self statusLine] action:NULL tag:0];
     if(on){
-        [self add:m title:[@"Заряд · " stringByAppendingString:chargeText(mx.battery)] action:NULL tag:0];
-        [self add:m title:@"Обновить заряд и DPI" action:@selector(refresh:) tag:0];
+        [self add:m title:[@"Battery · " stringByAppendingString:chargeText(mx.battery)] action:NULL tag:0];
+        [self add:m title:@"Refresh Battery and DPI" action:@selector(refresh:) tag:0];
     }
     [m addItem:NSMenuItem.separatorItem];
-    NSMenu *sense=[self sub:m title:[NSString stringWithFormat:@"Порог свайпа · %d",(int)mx.sensitivity]];
+    NSMenu *sense=[self sub:m title:[NSString stringWithFormat:@"Swipe Threshold · %d",(int)mx.sensitivity]];
     for(NSNumber *n in @[@25,@35,@45,@55,@70,@90,@120,@160]){
-        NSString *s=n.intValue==55?@"55 · стандартный":n.stringValue;
+        NSString *s=n.intValue==55?@"55 · Default":n.stringValue;
         [self add:sense title:s action:@selector(sensitivity:) tag:n.integerValue].state=mx.sensitivity==n.intValue;
     }
-    [self add:sense title:@"Меньше порог — короче движение" action:NULL tag:0];
-    NSMenu *gestures=[self sub:m title:@"Назначения кнопки"];
-    NSArray *titles=@[@"Нажатие",@"←  Влево",@"→  Вправо",@"↑  Вверх",@"↓  Вниз"];
+    [self add:sense title:@"Lower values require less movement" action:NULL tag:0];
+    NSMenu *gestures=[self sub:m title:@"Button Actions"];
+    NSArray *titles=@[@"Click",@"←  Left",@"→  Right",@"↑  Up",@"↓  Down"];
     for(int i=0;i<SLOTS;i++){
         NSMenu *binding=[self sub:gestures title:titles[i]];
         for(int j=0;j<5;j++){
@@ -106,25 +106,25 @@ static NSString *chargeText(int n){
         }
     }
     [gestures addItem:NSMenuItem.separatorItem];
-    [self add:gestures title:@"Поменять местами ← и →" action:@selector(invert:) tag:0];
-    [self add:gestures title:@"Вернуть стандартные жесты" action:@selector(reset:) tag:0];
+    [self add:gestures title:@"Swap Left and Right" action:@selector(invert:) tag:0];
+    [self add:gestures title:@"Restore Default Gestures" action:@selector(reset:) tag:0];
     int dpi=mx.dpi;
     if(on && dpi>0){
-        NSMenu *sensor=[self sub:m title:[NSString stringWithFormat:@"Сенсор · %d DPI",dpi]];
+        NSMenu *sensor=[self sub:m title:[NSString stringWithFormat:@"Sensor · %d DPI",dpi]];
         for(NSNumber *n in @[@400,@600,@800,@1000,@1200,@1600,@2000,@2400,@3200,@4000]){
             [self add:sensor title:n.stringValue action:@selector(setResolution:) tag:n.integerValue].state=n.intValue==dpi;
         }
-    }else [self add:m title:@"DPI · нет данных" action:NULL tag:0];
-    if(on && mx.dpiError)[self add:m title:@"Изменение DPI не подтверждено" action:NULL tag:0];
-    [self add:m title:@"Заряд в строке меню" action:@selector(toggleLevel:) tag:0].state=[NSUserDefaults.standardUserDefaults boolForKey:@"showBattery"];
+    }else [self add:m title:@"DPI · Unavailable" action:NULL tag:0];
+    if(on && mx.dpiError)[self add:m title:@"Couldn’t Verify DPI Change" action:NULL tag:0];
+    [self add:m title:@"Show Battery in Menu Bar" action:@selector(toggleLevel:) tag:0].state=[NSUserDefaults.standardUserDefaults boolForKey:@"showBattery"];
     [m addItem:NSMenuItem.separatorItem];
-    [self add:m title:mx.paused?@"Возобновить жесты":@"Приостановить жесты" action:@selector(pauseGestures:) tag:0];
-    [self add:m title:@"Переподключиться" action:@selector(retry:) tag:0];
-    NSMenu *privacy=[self sub:m title:@"Разрешения macOS"];
-    [self add:privacy title:@"Универсальный доступ" action:@selector(permission:) tag:0];
-    [self add:privacy title:@"Мониторинг ввода" action:@selector(permission:) tag:1];
+    [self add:m title:mx.paused?@"Resume Gestures":@"Pause Gestures" action:@selector(pauseGestures:) tag:0];
+    [self add:m title:@"Reconnect" action:@selector(retry:) tag:0];
+    NSMenu *privacy=[self sub:m title:@"macOS Permissions"];
+    [self add:privacy title:@"Accessibility" action:@selector(permission:) tag:0];
+    [self add:privacy title:@"Input Monitoring" action:@selector(permission:) tag:1];
     [m addItem:NSMenuItem.separatorItem];
-    [self add:m title:@"Завершить MXSwipe 1.0" action:@selector(quitApp:) tag:0].keyEquivalent=@"q";
+    [self add:m title:@"Quit MXSwipe" action:@selector(quitApp:) tag:0].keyEquivalent=@"q";
 }
 - (void)permission:(NSMenuItem *)i {
     NSString *pane=i.tag?@"ListenEvent":@"Accessibility";

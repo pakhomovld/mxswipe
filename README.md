@@ -3,7 +3,7 @@
 [![macOS build](https://github.com/pakhomovld/mxswipe/actions/workflows/macos.yml/badge.svg)](https://github.com/pakhomovld/mxswipe/actions/workflows/macos.yml)
 
 A macOS menu bar utility for one Logitech MX Vertical connected over Bluetooth.
-The top button opens Mission Control on a short click. Hold it and move left to go to the next Space, or right to return. Scroll events stay with macOS. The menu is in Russian.
+The top button opens Mission Control on a short click. Hold it and move left to go to the next Space, or right to return. Scroll events stay with macOS.
 
 ## Install or upgrade from 0.4
 
@@ -18,19 +18,19 @@ Allow MXSwipe.app in System Settings → Privacy & Security → Accessibility an
     bash control.sh restart
     bash control.sh status
 
-Look for the mouse symbol in the menu bar. Use “Переподключиться” after a Bluetooth issue. If a gesture does nothing, verify the matching macOS Mission Control keyboard shortcut on the display under the pointer.
+Look for the mouse symbol in the menu bar. Use “Reconnect” after a Bluetooth issue. If a gesture does nothing, verify the matching macOS Mission Control keyboard shortcut on the display under the pointer.
 
 ## Controls
 
-| Russian menu | Purpose |
+| Menu item | Purpose |
 | --- | --- |
-| Порог свайпа | Sensor counts required for a swipe. Default 55. Lower values mean less movement. |
-| Назначения кнопки | Configure tap, left, right, up and down independently. Vertical gestures start disabled. |
-| Поменять местами ← и → | Swap horizontal assignments. |
-| Сенсор | Change DPI on sensor 0. A read-back checks the result. |
-| Заряд в строке меню | Show the percentage alongside the icon when available. |
-| Обновить заряд и DPI | Request a fresh reading. Close and reopen the menu after the request. |
-| Приостановить жесты | Suppress the assigned shortcuts until resumed. The top button remains diverted. |
+| Swipe Threshold | Sensor counts required for a swipe. Default 55. Lower values mean less movement. |
+| Button Actions | Configure tap, left, right, up and down independently. Vertical gestures start disabled. |
+| Swap Left and Right | Swap horizontal assignments. |
+| Sensor | Change DPI on sensor 0. A read-back checks the result. |
+| Show Battery in Menu Bar | Show the percentage alongside the icon when available. |
+| Refresh Battery and DPI | Request a fresh reading. Close and reopen the menu after the request. |
+| Pause Gestures | Suppress the assigned shortcuts until resumed. The top button remains diverted. |
 
 Settings for gestures, threshold and battery display use NSUserDefaults. DPI is read from the device. It is not overwritten at login. Changing DPI may change the physical distance of a swipe. Some firmware reports only a battery level or no status. The utility uses HID++ 0x1B04, 0x1000, 0x1004 and 0x2201. Battery is read after connection and every five minutes when idle. Raw motion without a button notification can recover a swipe. It cannot trigger a click. Other apps that remap this button may interfere.
 
