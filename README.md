@@ -18,10 +18,10 @@ Choose one method. If you installed an earlier version with `control.sh`, [migra
 ### One-line install
 
 ```sh
-curl -qfsSL https://raw.githubusercontent.com/pakhomovld/mxswipe/5509f4c7f2584ea75a84e8fd68752bfb16990f1e/install.sh | bash
+curl -qfsSL https://raw.githubusercontent.com/pakhomovld/mxswipe/5eff510fdb907cea8f395d2b7900e5e90605744c/install.sh | bash
 ```
 
-[Review the pinned installer](https://github.com/pakhomovld/mxswipe/blob/5509f4c7f2584ea75a84e8fd68752bfb16990f1e/install.sh) before running it. It checks the DMG checksum, signing identity and Gatekeeper assessment, installs into `/Applications`, then opens MXSwipe. It requires write access to that folder and leaves existing installations untouched. No Homebrew or `sudo` required.
+[Review the pinned installer](https://github.com/pakhomovld/mxswipe/blob/5eff510fdb907cea8f395d2b7900e5e90605744c/install.sh) before running it. It checks the DMG checksum, signing identity and Gatekeeper assessment, installs into `/Applications`, then opens MXSwipe. It requires write access to that folder and leaves existing installations untouched. No Homebrew or `sudo` required.
 
 ### Download the app
 
