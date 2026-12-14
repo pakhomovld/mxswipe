@@ -28,14 +28,26 @@ app="$tmp/volume/MXSwipe.app"
 mv "$tmp/out/MXSwipe.app" "$app"
 bash tools/check-arch.sh "$app/Contents/MacOS/mxswipe"
 ln -s /Applications "$tmp/volume/Applications"
+stapler_retry(){
+    local delay status
+    for delay in 5 15 30 0; do
+        if xcrun stapler "$1" "$2"; then return 0; else status=$?; fi
+        if [ "$delay" -eq 0 ]; then
+            echo "Stapler $1 failed after four attempts. Check connectivity to Apple and rerun make signed-dmg before publishing." >&2
+            return "$status"
+        fi
+        echo "Stapler $1 failed ($status). Retrying in ${delay}s without resubmitting." >&2
+        sleep "$delay"
+    done
+}
 notarize(){
     xcrun notarytool submit "$1" --keychain-profile "$profile" --wait --output-format plist > "$tmp/result.plist" || {
         cat "$tmp/result.plist" >&2; return 1;
     }
     cat "$tmp/result.plist"
     [ "$(plutil -extract status raw "$tmp/result.plist")" = Accepted ] || return 1
-    xcrun stapler staple "$2"
-    xcrun stapler validate "$2"
+    stapler_retry staple "$2" || return $?
+    stapler_retry validate "$2"
 }
 dmg="$tmp/MXSwipe.dmg"
 if [ "$mode" = signed ]; then

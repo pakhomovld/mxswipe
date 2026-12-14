@@ -23,11 +23,18 @@ case "${1:-build}" in
     existing|tested)
         record="releases/$tag.txt"
         if [ "$1" = tested ]; then record=build/MXSwipe.provenance; fi
+        if [ ! -s "$record" ] || [ ! -s build/MXSwipe.dmg ]; then
+            echo "Missing $record or build/MXSwipe.dmg. Run make signed-dmg successfully, then use bash tools/release.sh tested." >&2
+            exit 1
+        fi
         # Pin the tested artifact to the exact commit used to build it.
         read -r sha digest < "$record"
         [[ "$sha" =~ ^[a-f0-9]{40}$ && "$digest" =~ ^[a-f0-9]{64}$ ]] || exit 1
         git merge-base --is-ancestor "$sha" HEAD
-        git diff --exit-code "$sha" HEAD -- source Makefile THIRD_PARTY_NOTICES.txt tools/package.sh tools/check-arch.sh tools/icon.m
+        if ! git diff --quiet "$sha" HEAD -- source Makefile THIRD_PARTY_NOTICES.txt tools/package.sh tools/check-arch.sh tools/icon.m; then
+            echo "Cannot publish $tag from build ${sha:0:7}. Build inputs differ or could not be verified. Run make signed-dmg successfully before retrying." >&2
+            exit 1
+        fi
         (cd build && printf '%s  MXSwipe.dmg\n' "$digest" | shasum -a 256 -c -)
         codesign --verify --strict --verbose build/MXSwipe.dmg
         xcrun stapler validate build/MXSwipe.dmg
