@@ -26,6 +26,10 @@ unload(){
 }
 start(){
     local offset=0 pid=''
+    [ -d "$app" ] && [ ! -L "$app" ] && [ -f "$agent" ] && [ ! -L "$agent" ] || return 1
+    [ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = local.mxswipe.app ] || return 1
+    codesign --verify --strict "$app" || return 1
+    python3 tools/validate-agent.py "$agent" || return 1
     if [ -f "$state/service.log" ]; then offset=$(wc -c < "$state/service.log"); fi
     launchctl enable "$svc" || return 1
     launchctl bootstrap "$dom" "$agent" || return 1
@@ -65,9 +69,24 @@ save_bundle(){
         return 1
     }
 }
+check_backup(){
+    local dir="$1" bundle="$1/bundle.saved" contents
+    [ ! -L "$state" ] && [ ! -L "$dir" ] && [ ! -L "$bundle" ] || fail 'Unexpected backup link.'
+    if [ -d "$bundle" ]; then
+        contents="$bundle/payload"
+        [ ! -e "$bundle/Contents" ] && [ ! -L "$bundle/Contents" ] || fail 'Ambiguous backup.'
+    else
+        bundle="$dir/MXSwipe.app"
+        contents="$bundle/Contents"
+    fi
+    [ ! -L "$bundle" ] && [ ! -L "$contents" ] && [ -d "$contents" ] || fail 'Invalid backup layout.'
+    [ ! -L "$contents/Info.plist" ] && [ ! -L "$contents/MacOS" ] && [ ! -L "$contents/MacOS/mxswipe" ] || fail 'Unexpected app link.'
+    [ -x "$contents/MacOS/mxswipe" ] && [ "$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")" = local.mxswipe.app ] || fail 'Invalid backup app.'
+    python3 tools/validate-agent.py "$dir/agent.plist" || fail 'Invalid backup LaunchAgent.'
+}
 recover_bundle(){
     local dir="$1"
-    [ ! -e "$app" ] || fail 'Destination exists.'
+    [ ! -e "$app" ] && [ ! -L "$app" ] || fail 'Destination exists.'
     if [ -d "$dir/bundle.saved/payload" ]; then
         mv "$dir/bundle.saved/payload" "$dir/bundle.saved/Contents"
         mv "$dir/bundle.saved" "$app" || {
@@ -90,6 +109,7 @@ migrate_backups(){
 }
 restore(){
     { [ -d "$bak/MXSwipe.app" ] || [ -d "$bak/bundle.saved/payload" ]; } && [ -f "$bak/agent.plist" ] || fail 'No complete backup.'
+    check_backup "$bak"
     unload
     saved=$(mktemp -d "$state/retired.XXXXXXXX")
     if [ -e "$app" ]; then save_bundle "$app" "$saved"; fi
@@ -131,7 +151,7 @@ install|upgrade)
         rmdir "$stage"
         sleep 6
         status
-        echo "MXSwipe 1.1.0 installed. Check the mouse icon and permissions."
+        echo "MXSwipe installed. Check the mouse icon and permissions."
     else
         if [ -d "$bak" ]; then restore; fi
         fail 'Installation failed.'
@@ -180,6 +200,7 @@ resume)
     [[ "${2:-}" =~ ^retired\.[A-Za-z0-9]+$ ]] || fail 'Specify the retired folder name.'
     saved="$state/$2"
     [ ! -L "$saved" ] && [ -f "$saved/agent.plist" ] && [ ! -e "$agent" ] && [ ! -e /Applications/MXSwipe.app ] || fail 'Remove the standalone installation first or check the backup.'
+    check_backup "$saved"
     idle
     recover_bundle "$saved"
     mv "$saved/agent.plist" "$agent" || { save_bundle "$app" "$saved"; exit 1; }

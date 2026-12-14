@@ -6,8 +6,16 @@ jobs:
   build:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - run: make test
+      - name: Run portable engine tests under ASan and UBSan
+        run: |
+          clang -std=gnu11 -DTEST -g -O1 -Wall -Wextra -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            source/mxswipe.c -o build/sanitized
+          build/sanitized
       - run: make all
       - run: codesign --verify --strict build/MXSwipe.app
       - name: Build and verify universal disk image
@@ -25,6 +33,10 @@ jobs:
           python3 tools/check-docs.py
           bash -n tools/release.sh
           bash -n control.sh
+      - name: Analyze engine and AppKit sources
+        run: |
+          clang --analyze -Xanalyzer -analyzer-output=text source/mxswipe.c
+          clang --analyze -fobjc-arc -Xanalyzer -analyzer-output=text source/menu.m
       - name: Verify the public release without installing it
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: bash install.sh --verify-only

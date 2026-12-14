@@ -1,5 +1,6 @@
 #pragma once
 #include <stdatomic.h>
+#include <stdbool.h>
 enum { OFF=0, LEFT=-1, RIGHT=1, MISSION=2, EXPOSE=3 };
 enum { TAP, WEST, EAST, NORTH, SOUTH, SLOTS };
 enum { WAIT, ACCESS, CONNECTED, RETRY, INPUT };
@@ -9,5 +10,6 @@ typedef struct {
     atomic_bool refresh, reconnect, quit, paused, finished;
 } Config;
 extern Config mx;
+void mx_pause(bool pause);
 int menu_main(void);
 void *engine(void *unused);

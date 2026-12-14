@@ -75,7 +75,7 @@ static NSString *chargeText(int n){
         NSInteger code=[(NSHTTPURLResponse *)response statusCode];
         id json=data && code==200?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
         NSString *tag=[json isKindOfClass:NSDictionary.class]?json[@"tag_name"]:nil;
-        BOOL valid=[tag isKindOfClass:NSString.class] && [tag rangeOfString:@"^v[0-9]+([.][0-9]+){1,2}$" options:NSRegularExpressionSearch].location==0;
+        BOOL valid=[tag isKindOfClass:NSString.class] && tag.length<=32 && [tag rangeOfString:@"^v[0-9]+([.][0-9]+){1,2}$" options:NSRegularExpressionSearch].location==0;
         dispatch_async(dispatch_get_main_queue(),^{
             self.checking=NO;
             [d setDouble:now forKey:@"lastCheck"];
@@ -104,7 +104,7 @@ static NSString *chargeText(int n){
     mx.sensitivity=t>=20 && t<=200?(int)t:55;
     for(int i=0;i<SLOTS;i++){
         NSNumber *n=[d objectForKey:bindingKey(i)];
-        NSInteger v=n?n.integerValue:defaults[i];
+        NSInteger v=[n isKindOfClass:NSNumber.class]?n.integerValue:defaults[i];
         mx.map[i]=(v>=-1 && v<=3)?(int)v:defaults[i];
     }
 }
@@ -229,7 +229,7 @@ static NSString *chargeText(int n){
 - (void)toggleLevel:(NSMenuItem *)i {[NSUserDefaults.standardUserDefaults setBool:!i.state forKey:@"showBattery"];}
 - (void)refresh:(id)sender {mx.refresh=true;}
 - (void)retry:(id)sender {mx.reconnect=true;}
-- (void)pauseGestures:(id)sender {mx.paused=!mx.paused;}
+- (void)pauseGestures:(id)sender {mx_pause(!mx.paused);}
 - (void)setResolution:(NSMenuItem *)i {mx.setDpi=(int)i.tag;}
 - (void)sensitivity:(NSMenuItem *)i {
     mx.sensitivity=(int)i.tag;

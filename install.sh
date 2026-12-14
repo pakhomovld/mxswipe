@@ -7,8 +7,8 @@ umask 022
 fail() { printf 'MXSwipe: %s\n' "$*" >&2; exit 1; }
 
 download() {
-    curl --proto '=https' --proto-redir '=https' --fail --silent --show-error \
-        --location --connect-timeout 15 --max-time 180 --retry 2 -o "$2" "$1" </dev/null
+    curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error \
+        --location --max-redirs 5 --max-filesize 33554432 --connect-timeout 15 --max-time 180 --retry 2 -o "$2" "$1" </dev/null
 }
 
 cleanup() {
@@ -52,7 +52,7 @@ main() {
             fail 'An older LaunchAgent exists. See docs/migration.md before installing.'
         [ -w /Applications ] || fail 'Applications is not writable. Install manually from the DMG in Finder.'
     fi
-    tmp=$(mktemp -d "${TMPDIR:-/tmp}/mxswipe.XXXXXXXX")
+    tmp=$(mktemp -d /tmp/mxswipe.XXXXXXXX)
     mounted=no
     stage=''
     trap cleanup EXIT
@@ -68,7 +68,7 @@ main() {
     echo "Downloading MXSwipe $version…"
     download "https://github.com/pakhomovld/mxswipe/releases/download/v$version/MXSwipe.dmg" "$tmp/MXSwipe.dmg"
     (cd "$tmp" && printf '%s  MXSwipe.dmg\n' "$hash" | shasum -a 256 -c -)
-    codesign --verify --strict "$tmp/MXSwipe.dmg"
+    codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "XHYN5H3NUH"' "$tmp/MXSwipe.dmg"
     spctl --assess --type open --context context:primary-signature "$tmp/MXSwipe.dmg"
     mkdir "$tmp/volume"
     hdiutil attach "$tmp/MXSwipe.dmg" -readonly -nobrowse -quiet -mountpoint "$tmp/volume" </dev/null
@@ -87,6 +87,7 @@ main() {
     [ ! -e "$dest" ] && [ ! -L "$dest" ] || fail 'Destination already exists.'
     mv -n "$stage/MXSwipe.app" /Applications/
     [ ! -e "$stage/MXSwipe.app" ] || fail 'Could not install the app.'
+    check_app "$dest"
     echo "Installed $dest. Review permissions in Setup Assistant."
     open "$dest"
 }

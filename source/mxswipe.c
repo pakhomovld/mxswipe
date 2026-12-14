@@ -1,4 +1,4 @@
-// MXSwipe 1.0 — MX Vertical Bluetooth, HID++ REPROG_CONTROLS_V4
+// MXSwipe — MX Vertical Bluetooth, HID++ REPROG_CONTROLS_V4
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -39,8 +39,20 @@ static void expire(double now){
         ++resets;clear_gesture();
     }
 }
+// IOKit may include or strip the report ID. Reject all other frame sizes.
+static int normalize(uint32_t id,const uint8_t *src,long n,uint8_t out[20]){
+    int size=id==17?20:id==16?7:0;
+    if(!size || !src)return 0;
+    if(n==size-1){
+        out[0]=(uint8_t)id;
+        memcpy(out+1,src,(size_t)n);
+    }else if(n==size && src[0]==id){
+        memcpy(out,src,(size_t)n);
+    }else return 0;
+    return size;
+}
 static int motion(const uint8_t *p,int n,double now,bool active){
-    if(n<7 || (p[0]!=17 && p[0]!=16))return 0;
+    if(!p || !((n==20 && p[0]==17) || (n==7 && p[0]==16)))return 0;
     expire(now);
     if(p[3]==0){
         int cid=0;
@@ -88,7 +100,14 @@ static int motion(const uint8_t *p,int n,double now,bool active){
     }
     gesture.last=now;
     if(gesture.fired)return 0;
-    gesture.x+=dx;gesture.y+=dy;
+    // Keep abs() and both direction tests in range even during long diagonal motion.
+    const int64_t limit=1048576;
+    int64_t x=(int64_t)gesture.x+dx, y=(int64_t)gesture.y+dy;
+    if(x < -limit || x > limit || y < -limit || y > limit){
+        gesture.fired=true; // Ignore the rest of this press, including the tap.
+        return 0;
+    }
+    gesture.x=(int)x;gesture.y=(int)y;
     int ax=abs(gesture.x),ay=abs(gesture.y);
     if(ax>gesture.peak)gesture.peak=ax;
     if(ay>gesture.peak)gesture.peak=ay;
@@ -103,7 +122,7 @@ static int motion(const uint8_t *p,int n,double now,bool active){
     }
     return 0;
 }
-static int keycode(int action){return action==EXPOSE?125:action==MISSION?126:action==LEFT?123:124;}
+static int keycode(int action){return action==EXPOSE?125:action==MISSION?126:action==LEFT?123:action==RIGHT?124:-1;}
 #ifndef TEST
 static volatile sig_atomic_t stop;
 #endif
@@ -111,20 +130,56 @@ static double seconds(void){
     struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t);
     return t.tv_sec+t.tv_nsec/1e9;
 }
-static bool send_key(int direction);
+static atomic_uint generation;
+static bool permitted(unsigned epoch){
+    return !mx.paused && !mx.quit && !mx.reconnect && generation==epoch;
+}
+static bool send_key(int direction,unsigned epoch);
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake=PTHREAD_COND_INITIALIZER;
-static struct action {int key;double when;} jobs[8];
+static struct action {int key;double when;unsigned epoch;} jobs[8];
 static unsigned head,tail,posted,failed,skipped;
 static bool closing,busy;
-static void enqueue(int key,double now){
+// The input thread owns gesture state. Invalidate work without touching that state
+// from the menu thread or holding the queue lock during WindowServer calls.
+static void invalidate_locked(void){
+    generation++;
+    skipped+=tail-head;
+    head=tail;
+}
+void mx_pause(bool pause){
     pthread_mutex_lock(&lock);
-    if(tail-head>=8)skipped++;
+    mx.paused=pause;
+    invalidate_locked();
+    pthread_mutex_unlock(&lock);
+}
+static void enqueue(int key,double now,unsigned epoch){
+    pthread_mutex_lock(&lock);
+    if(closing || tail-head>=8 || !permitted(epoch) || keycode(key)<0)skipped++;
     else{
-        jobs[tail++%8]=(struct action){key,now};
+        jobs[tail++%8]=(struct action){key,now,epoch};
         pthread_cond_signal(&wake);
     }
     pthread_mutex_unlock(&lock);
+}
+static void handle_motion(const uint8_t *p,int n,double now,bool active){
+    static unsigned seen;
+    static bool need_button;
+    unsigned epoch=generation;
+    if(seen!=epoch){
+        clear_gesture();
+        other=false;
+        seen=epoch;
+        need_button=true;
+    }
+    if(!permitted(epoch))return;
+    // After a pause/reconnect, do not infer a swipe from leftover motion.
+    if(need_button){
+        if(p[3]!=0)return;
+        need_button=false;
+    }
+    int dir=motion(p,n,now,active);
+    if(dir && active)enqueue(dir,now,epoch);
 }
 // No IOKit calls on this thread. Never hold lock while posting to WindowServer.
 static void *worker(void *unused){
@@ -134,10 +189,10 @@ static void *worker(void *unused){
         while(head==tail && !closing)pthread_cond_wait(&wake,&lock);
         if(closing)break;
         struct action a=jobs[head++%8];
-        if(seconds()-a.when>0.45){skipped++;continue;}
+        if(!permitted(a.epoch) || seconds()-a.when>0.45){skipped++;continue;}
         busy=true;
         pthread_mutex_unlock(&lock);
-        bool ok=send_key(a.key);
+        bool ok=send_key(a.key,a.epoch);
         double ms=(seconds()-a.when)*1000;
         pthread_mutex_lock(&lock);
         if(ok)posted++;else failed++;
@@ -151,7 +206,7 @@ static void *worker(void *unused){
     return NULL;
 }
 static void close_worker(void){
-    pthread_mutex_lock(&lock);closing=true;
+    pthread_mutex_lock(&lock);closing=true;invalidate_locked();
     pthread_cond_signal(&wake);pthread_mutex_unlock(&lock);
 }
 #ifdef TEST
@@ -181,7 +236,8 @@ static int status,replySize;
 static bool active,ready,removed;
 static double lastInput;
 static unsigned buttons,xy;
-static bool send_key(int direction){
+static bool send_key(int direction,unsigned epoch){
+    if(keycode(direction)<0)return false;
     CGKeyCode arrow=keycode(direction);
     CGKeyCode keys[]={59,arrow,arrow,59};
     CGEventFlags ctrl=kCGEventFlagMaskControl;
@@ -196,6 +252,8 @@ static bool send_key(int direction){
         if(!events[i]){puts("CGEvent error");ok=false;break;}
         CGEventSetFlags(events[i],flags[i]);
     }
+    // Once a chord starts, finish both key releases even if the user pauses.
+    if(!permitted(epoch))ok=false;
     if(ok)for(int i=0;i<4;i++)CGEventPost(kCGHIDEventTap,events[i]);
     for(int i=0;i<4;i++)if(events[i])CFRelease(events[i]);
     CFRelease(source);
@@ -204,10 +262,11 @@ static bool send_key(int direction){
 static void unplug(void *c,IOReturn r,void *s){removed=true;}
 static void input(void *c,IOReturn r,void *s,IOHIDReportType t,uint32_t id,
                   uint8_t *p,CFIndex n){
-    if(r || (id!=17 && id!=16))return;
+    if(r || removed || t!=kIOHIDReportTypeInput || c!=mouse)return;
     uint8_t tmp[20];
-    if(n==(id==17?19:6)){tmp[0]=id;memcpy(tmp+1,p,n);p=tmp;n++;}
-    if(n<7 || n>20 || p[0]!=id)return;
+    n=normalize(id,p,n,tmp);
+    if(!n)return;
+    p=tmp;
     if(!status && !memcmp(p+1,expected,3)){
         memset(reply,0,sizeof reply); memcpy(reply,p,n);replySize=(int)n;status=1;return;
     }
@@ -218,10 +277,9 @@ static void input(void *c,IOReturn r,void *s,IOHIDReportType t,uint32_t id,
     if(ready && p[1]==addr && p[2]==feature){
         double now=seconds();
         if(p[3]==0 || p[3]==16)lastInput=now;
-        int dir=motion(p,(int)n,now,active);
+        handle_motion(p,(int)n,now,active);
         if(p[3]==0) buttons++;
         if(p[3]==0x10) xy++;
-        if(dir && active && !mx.paused) enqueue(dir,now);
     }
 }
 static bool request(int f,int fn,int a,int b,int flags){
@@ -249,7 +307,7 @@ static bool connect_mouse(IOHIDDeviceRef device){
     reason="HIDPP_NO_RESPONSE";reasonCode=0;
     mouse=device;removed=false;
     IOHIDDeviceScheduleWithRunLoop(mouse,CFRunLoopGetCurrent(),kCFRunLoopDefaultMode);
-    IOHIDDeviceRegisterInputReportCallback(mouse,rx,sizeof rx,input,NULL);
+    IOHIDDeviceRegisterInputReportCallback(mouse,rx,sizeof rx,input,mouse);
     IOHIDDeviceRegisterRemovalCallback(mouse,unplug,NULL);
     int ids[]={255,1,0};
     for(int i=0;i<3 && !stop && !removed;i++){
@@ -363,6 +421,7 @@ static void session(bool gui){
 cleanup:
     if(removed)report_state("MOUSE_DISCONNECTED",0);
     ready=false;
+    pthread_mutex_lock(&lock);invalidate_locked();pthread_mutex_unlock(&lock);
     mx.state=WAIT;
     if(mouse){
         if(old>=0 && !removed && !request(feature,3,0,DPI,old|0x22) && !removed &&

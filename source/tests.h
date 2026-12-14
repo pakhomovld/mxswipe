@@ -8,7 +8,9 @@ static int moveXY(double t,int dx,int dy){
     return motion(p,20,t,true);
 }
 static int sent[4],count;
-static bool send_key(int key){
+static bool send_key(int key,unsigned epoch){
+    assert(permitted(epoch));
+    assert(count<4);
     sent[count++]=key;
     return true;
 }
@@ -38,9 +40,41 @@ int main(void){
     btn(11,DPI);moveXY(11.1,14,7);assert(btn(11.159,0)==MISSION);
     btn(12,DPI);assert(!moveXY(12.1,42,7));expire(13);
     btn(14,DPI);assert(moveXY(14.1,-57,4)==RIGHT);assert(!btn(14.2,0));
+    uint8_t report[20]={17,255,10,0,0,DPI},out[20]={0};
+    assert(normalize(17,report,20,out)==20 && !memcmp(report,out,20));
+    assert(normalize(17,report+1,19,out)==20 && !memcmp(report,out,20));
+    assert(normalize(16,report+1,6,out)==7 && out[0]==16);
+    assert(normalize(16,out,7,report)==7);
+    assert(!normalize(17,NULL,20,out) && !normalize(12,bad,4,out));
+    assert(!normalize(17,report,20,out) && !normalize(16,report,8,out));
+    assert(!normalize(17,report,-1,out) && !normalize(17,report,21,out));
+    assert(!motion(out,0,15,true) && !motion(NULL,7,15,true));
+    btn(16,DPI);
+    for(int i=0;i<40;i++)assert(!moveXY(16.01+i*.001,32767,-32768));
+    assert(gesture.fired && !btn(16.2,0));
+    assert(keycode(OFF)<0 && keycode(42)<0);
+    unsigned before=generation;
+    enqueue(MISSION,seconds(),before);
+    mx_pause(true);
+    assert(head==tail && !permitted(before));
+    enqueue(RIGHT,seconds(),generation);
+    mx_pause(false);
+    enqueue(LEFT,seconds(),before);
+    assert(head==tail && !permitted(before));
+    uint8_t press[20]={17,255,10,0,0,DPI};
+    handle_motion(press,20,17,true);
+    mx_pause(true);mx_pause(false);
+    uint8_t leftover[20]={17,255,10,16,0,120};
+    recovery=true;
+    handle_motion(leftover,20,17.05,true);
+    assert(head==tail);
+    press[5]=0;
+    handle_motion(press,20,17.1,true);
+    assert(head==tail && skipped==3);
+    skipped=0;
     pthread_t w;
-    enqueue(MISSION,seconds()-1);
-    enqueue(LEFT,seconds());enqueue(RIGHT,seconds());enqueue(MISSION,seconds());
+    enqueue(MISSION,seconds()-1,generation);
+    enqueue(LEFT,seconds(),generation);enqueue(RIGHT,seconds(),generation);enqueue(MISSION,seconds(),generation);
     assert(!pthread_create(&w,NULL,worker,NULL));
     for(int i=0;i<500;i++){
         pthread_mutex_lock(&lock);bool complete=posted==3;pthread_mutex_unlock(&lock);
