@@ -1,6 +1,6 @@
 cask "mxswipe" do
-  version "1.1.0"
-  sha256 "53ab540bd14e179473f91a82c470d75b8ec657724feeabf98a6133625c76f2ca"
+  version "1.2.0"
+  sha256 "7230bb16299f3d95081680b0639c5f4ad02bc06c770e5c0aa9985ec08020355e"
 
   url "https://github.com/pakhomovld/mxswipe/releases/download/v#{version}/MXSwipe.dmg"
   name "MXSwipe"
