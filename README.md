@@ -44,6 +44,10 @@ The installer builds and verifies the app before replacing the previous version.
 
 Rollback restores the saved app and LaunchAgent, including 0.4 if present. If there is no earlier installation, use bash control.sh uninstall to move the app and agent into a retired folder. Quit from the menu ends the session. Stop disables the login job. A local status log lives in ~/Library/Application Support/MXSwipe/service.log.
 
+### Duplicate apps after an upgrade
+
+If a running process comes from an upgrade or previous directory, quit that copy from its menu. Run `bash control.sh repair` to check the installed executable and LaunchAgent, preserve older copies as inactive bundles, and restart the service without recompiling. The command does not reset permissions or terminate unrelated processes. Check the running path with `pgrep -ifl mxswipe`. The active executable should be under `~/Applications/MXSwipe.app/Contents/MacOS/`. If the current process reports ACCESSIBILITY_REQUIRED, select this installed app in System Settings.
+
 ## Development
 
     make test

@@ -17,6 +17,7 @@ idle(){
         if ! pgrep -u "$(id -u)" -x mxswipe >/dev/null; then return; fi
         sleep .2
     done
+    pgrep -u "$(id -u)" -flx mxswipe 2>/dev/null || true
     fail 'Quit any other MXSwipe process first.'
 }
 unload(){
@@ -54,13 +55,46 @@ status(){
     if [ -n "$fresh" ]; then printf '%s\n' "$fresh"
     else echo 'No READY from this start. Check Accessibility, Input Monitoring and Bluetooth.'; fi
 }
+# A backup must not look like an app to Finder or Launch Services.
+save_bundle(){
+    local src="$1" dir="$2"
+    [ ! -L "$src" ] && [ -d "$src/Contents" ] && [ ! -e "$dir/bundle.saved" ] || fail 'Unexpected backup layout.'
+    mv "$src" "$dir/bundle.saved"
+    mv "$dir/bundle.saved/Contents" "$dir/bundle.saved/payload" || {
+        mv "$dir/bundle.saved" "$src"
+        return 1
+    }
+}
+recover_bundle(){
+    local dir="$1"
+    [ ! -e "$app" ] || fail 'Destination exists.'
+    if [ -d "$dir/bundle.saved/payload" ]; then
+        mv "$dir/bundle.saved/payload" "$dir/bundle.saved/Contents"
+        mv "$dir/bundle.saved" "$app" || {
+            mv "$dir/bundle.saved/Contents" "$dir/bundle.saved/payload"
+            return 1
+        }
+    else
+        mv "$dir/MXSwipe.app" "$app"
+    fi
+}
+migrate_backups(){
+    local dir src
+    for dir in "$state/previous" "$state"/upgrade.* "$state"/retired.*; do
+        src="$dir/MXSwipe.app"
+        [ -d "$src" ] && [ ! -L "$dir" ] && [ ! -L "$src" ] || continue
+        [ "$(plutil -extract CFBundleIdentifier raw "$src/Contents/Info.plist" 2>/dev/null)" = local.mxswipe.app ] || continue
+        save_bundle "$src" "$dir"
+        echo "Preserved inactive backup: $dir"
+    done
+}
 restore(){
-    [ -d "$bak/MXSwipe.app" ] && [ -f "$bak/agent.plist" ] || fail 'No complete backup.'
+    { [ -d "$bak/MXSwipe.app" ] || [ -d "$bak/bundle.saved/payload" ]; } && [ -f "$bak/agent.plist" ] || fail 'No complete backup.'
     unload
     saved=$(mktemp -d "$state/retired.XXXXXXXX")
-    if [ -e "$app" ]; then mv "$app" "$saved/"; fi
+    if [ -e "$app" ]; then save_bundle "$app" "$saved"; fi
     if [ -f "$agent" ]; then mv "$agent" "$saved/"; fi
-    mv "$bak/MXSwipe.app" "$app"
+    recover_bundle "$bak"
     mv "$bak/agent.plist" "$agent"
     rmdir "$bak"
     start
@@ -87,10 +121,11 @@ install|upgrade)
     python3 agent.py "$stage/agent.plist"
     plutil -lint "$stage/agent.plist"
     unload
+    migrate_backups
     if [ -d "$app" ]; then
         mkdir "$bak"
-        mv "$app" "$bak/"
-        mv "$agent" "$bak/agent.plist" || { mv "$bak/MXSwipe.app" "$app"; rmdir "$bak"; exit 1; }
+        save_bundle "$app" "$bak"
+        mv "$agent" "$bak/agent.plist" || { recover_bundle "$bak"; rmdir "$bak"; exit 1; }
     fi
     if mv "$stage/MXSwipe.app" "$app" && mv "$stage/agent.plist" "$agent" && start; then
         rmdir "$stage"
@@ -102,13 +137,17 @@ install|upgrade)
         fail 'Installation failed.'
     fi
     ;;
-doctor)
+doctor|repair)
     [ -x "$app/Contents/MacOS/mxswipe" ] && [ -f "$agent" ] || fail 'Missing installed app or LaunchAgent.'
     codesign --verify --strict --verbose=2 "$app"
     plutil -lint "$agent"
     if pgrep -u "$(id -u)" -f '/logioptionsplus_agent( |$)' >/dev/null; then fail 'Options+ agent is running.'; fi
+    if [ "$1" = repair ]; then
+        [ "$(plutil -extract ProgramArguments.0 raw "$agent")" = "$app/Contents/MacOS/mxswipe" ] || fail 'LaunchAgent points to a different executable.'
+    fi
     echo 'Restarting the installed app without rebuilding it. Release the mouse button.'
     unload
+    if [ "$1" = repair ]; then migrate_backups; fi
     start
     sleep 6
     status
@@ -129,9 +168,9 @@ uninstall)
     [ ! -e "$bak" ] || fail 'Use rollback to restore your previous version.'
     unload
     saved=$(mktemp -d "$state/retired.XXXXXXXX")
-    if [ -d "$app" ]; then mv "$app" "$saved/"; fi
+    if [ -d "$app" ]; then save_bundle "$app" "$saved"; fi
     if [ -f "$agent" ]; then mv "$agent" "$saved/"; fi
     echo "Moved installed files to $saved"
     ;;
-*) fail 'Use doctor, permissions, input, install, upgrade, start, restart, stop, rollback, uninstall or status.';;
+*) fail 'Use doctor, repair, permissions, input, install, upgrade, start, restart, stop, rollback, uninstall or status.';;
 esac
